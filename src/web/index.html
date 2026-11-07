@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#0B0E13">
+  <title>Tablet EFB</title>
+</head>
+<body>
+  <div class="app">
+    <header class="statusbar">
+      <div class="statusbar__group">
+        <div class="conn">
+          <span class="conn__dot" id="conn-dot"></span>
+          <span class="conn__text" id="conn-text">연결 중…</span>
+        </div>
+        <span class="divider"></span>
+        <span class="aircraft" id="aircraft">—</span>
+        <span class="chip chip--info" id="phase" hidden></span>
+        <span class="chip chip--mock" id="mock-badge" hidden>MOCK</span>
+      </div>
+      <div class="statusbar__group">
+        <button class="voice-btn" id="voice-btn" aria-label="음성 콜아웃 설정" aria-pressed="false" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9 H8 L13 5 V19 L8 15 H4 Z"/><path d="M16 9 C17.5 10.5 17.5 13.5 16 15"/><path d="M19 6.5 C22 9.5 22 14.5 19 17.5"/></svg>
+          <span>VOICE</span>
+        </button>
+        <div class="simrate">
+          <span class="label">SIM RATE</span>
+          <button class="simrate__btn" id="simrate-down" aria-label="배속 낮추기">−</button>
+          <span class="simrate__value mono" id="simrate">—</span>
+          <button class="simrate__btn" id="simrate-up" aria-label="배속 높이기">+</button>
+        </div>
+        <div class="clock">
+          <span class="label">UTC</span>
+          <span class="mono clock__value" id="utc">--:--Z</span>
+        </div>
+      </div>
+    </header>
+
+    <aside class="voice-panel" id="voice-panel" hidden></aside>
+
+    <main class="content">
+      <section class="view view--fly" data-view="fly">
+        <div class="panel fly-info">
+          <div class="fly-info__items" id="fly-info"></div>
+          <div class="phase-steps" id="phase-steps"></div>
+        </div>
+        <div class="fly-fcu" id="fcu-view"></div>
+      </section>
+
+      <section class="view view--map" data-view="map" id="map-view" hidden></section>
+
+      <section class="view view--route" data-view="route" id="route-view" hidden></section>
+
+      <section class="view view--prep" data-view="prep" id="prep-view" hidden></section>
+
+      <section class="view view--checklist" data-view="checklist" id="checklist-view" hidden></section>
+    </main>
+
+    <nav class="tabbar" id="tabbar">
+      <button class="tab" data-tab="fly">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 12 L12 6"/></svg>
+        <span>FLY</span>
+      </button>
+      <button class="tab" data-tab="map">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6 L9 4 L15 6 L21 4 V18 L15 20 L9 18 L3 20 Z"/><path d="M9 4 V18"/><path d="M15 6 V20"/></svg>
+        <span>MAP</span>
+      </button>
+      <button class="tab" data-tab="route">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/><path d="M7 18 C13 18 11 6 17 6"/></svg>
+        <span>ROUTE</span>
+      </button>
+      <button class="tab" data-tab="prep">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4 V3 H15 V4"/><path d="M8 10 H16"/><path d="M8 14 H16"/><path d="M8 18 H12"/></svg>
+        <span>PREP</span>
+      </button>
+      <button class="tab" data-tab="checklist">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7 L6 9 L9 5"/><path d="M12 7 H20"/><path d="M4 14 L6 16 L9 12"/><path d="M12 14 H20"/><path d="M12 20 H20"/></svg>
+        <span>CHECKLIST</span>
+      </button>
+    </nav>
+  </div>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

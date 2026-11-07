@@ -1,0 +1,7 @@
+node_modules/
+dist/
+efb-plan.json
+efb-voice.json
+*.sqlite
+*.log
+.env

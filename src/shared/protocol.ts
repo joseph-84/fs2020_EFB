@@ -1,0 +1,230 @@
+// 브리지 서버 ⇄ 웹 UI 사이의 WebSocket 메시지 정의 (JSON)
+
+export type AircraftKind = 'fbw-a32nx' | 'asobo-a320' | 'cessna' | 'unknown';
+
+export interface AircraftInfo {
+  title: string;
+  kind: AircraftKind;
+}
+
+export interface FlightData {
+  ias: number;        // kt
+  mach: number;
+  gs: number;         // kt
+  alt: number;        // ft (indicated)
+  vs: number;         // fpm
+  hdg: number;        // deg magnetic
+  trk: number;        // deg magnetic
+  trkTrue: number;    // deg true (지도용)
+  windDir: number;    // deg
+  windSpd: number;    // kt
+  fuelKg: number;
+  apAltTarget: number; // ft
+  simRate: number;
+  onGround: boolean;
+  zuluSec: number;    // 자정 이후 초 (UTC)
+  agl: number;        // ft, 지면 기준 고도
+  lat: number;        // deg
+  lon: number;        // deg
+  spoilers: number;   // 스포일러 손잡이 0~1
+}
+
+// 속도·고도·지면 상태로 추정한 비행 단계 (서버 PhaseDetector)
+export type FlightPhase = 'preflight' | 'taxi' | 'takeoff' | 'climb' | 'cruise' | 'descent' | 'approach' | 'landed';
+export const FLIGHT_PHASES: FlightPhase[] = ['preflight', 'taxi', 'takeoff', 'climb', 'cruise', 'descent', 'approach', 'landed'];
+
+// --- 오토파일럿 / FCU ---
+
+export type FcuTarget = 'spd' | 'hdg' | 'alt' | 'vs';
+
+// airbus: SPD/HDG/ALT/VS + PUSH/PULL, ga: Cessna 등 HDG/ALT/VS
+export type ApLayout = 'airbus' | 'ga';
+
+export type ModeKey =
+  // airbus
+  | 'loc' | 'ap1' | 'ap2' | 'athr' | 'exped' | 'appr'
+  // ga
+  | 'ap' | 'hdg' | 'nav' | 'apr' | 'rev' | 'alt';
+
+export interface AutopilotState {
+  layout: ApLayout;
+  values: Partial<Record<FcuTarget, number>>;
+  // true = 관리(managed), false = 선택(selected), null = 판별 불가
+  managed: Partial<Record<FcuTarget, boolean | null>>;
+  // 화면에 표시할 순서대로. null = 이 기체에서 지원하지 않음
+  modes: Array<{ key: ModeKey; label: string; on: boolean | null }>;
+}
+
+export type Command =
+  | { name: 'fcu.adjust'; target: FcuTarget; delta: number }
+  | { name: 'fcu.push'; target: FcuTarget }
+  | { name: 'fcu.pull'; target: FcuTarget }
+  | { name: 'mode.toggle'; mode: ModeKey }
+  | { name: 'hdg.sync' }
+  | { name: 'simrate'; dir: 1 | -1 }
+  | { name: 'voice.set'; settings: Partial<VoiceSettings> }
+  | { name: 'voice.learn'; on: boolean }   // 다음에 누르는 조이스틱 버튼을 체크리스트 버튼으로
+  | { name: 'voice.say'; text: string };   // 게임 PC 스피커로 말하기 (미리 듣기, 체크리스트 읽기)
+
+// --- 음성 콜아웃 (04) ---
+
+export type CalloutId = 'kt100' | 'v1' | 'rotate' | 'posClimb' | 'toGo1000' | 'hundredAbove' | 'minimums' | 'spoilers' | 'kt70';
+export type VoiceFamily = 'airbus' | 'ga';
+
+export const CALLOUTS: Array<{ id: CalloutId; phrase: string; group: string; when: string }> = [
+  { id: 'kt100', phrase: 'One hundred knots', group: '이륙', when: '이륙 활주 100kt' },
+  { id: 'v1', phrase: 'V1', group: '이륙', when: 'PREP의 V1' },
+  { id: 'rotate', phrase: 'Rotate', group: '이륙', when: 'PREP의 VR' },
+  { id: 'posClimb', phrase: 'Positive climb', group: '이륙', when: '이륙 후 상승 확인 (기어 올림 신호)' },
+  { id: 'toGo1000', phrase: 'One thousand to go', group: '상승·강하', when: 'FCU 목표 고도 1000ft 전' },
+  { id: 'hundredAbove', phrase: 'Hundred above', group: '접근', when: 'MINIMUM +100ft' },
+  { id: 'minimums', phrase: 'Minimums', group: '접근', when: 'PREP의 MINIMUM 고도' },
+  { id: 'spoilers', phrase: 'Spoilers', group: '착륙 후', when: '접지 후 스포일러 펴짐' },
+  { id: 'kt70', phrase: 'Seventy knots', group: '착륙 후', when: '감속 중 70kt' }
+];
+
+export interface VoiceSettings {
+  enabled: boolean;
+  volume: number;                 // 0~100
+  callouts: Record<VoiceFamily, Partial<Record<CalloutId, boolean>>>;  // 없으면 켜짐
+  joystick: { device: number; button: number } | null;                // 체크리스트 다음 항목
+}
+
+// --- 경로 (ROUTE) ---
+
+export interface RouteFix {
+  ident: string;
+  lat: number;
+  lon: number;
+  alt: string;      // 고도 제한 (5000A = 이상, 5000B = 이하) 또는 순항 고도 (FL350)
+  via: string;      // SID/STAR/접근 이름 또는 항로 이름, DCT
+  kind: 'apt' | 'sid' | 'enr' | 'star' | 'appr';
+  dist: number;     // 이전 지점부터의 거리 (NM)
+  region?: string | null;   // ICAO 지역 코드 (.PLN용)
+  fixType?: string | null;  // V = VOR, N = NDB, 그 밖 = 웨이포인트
+}
+
+// 무게·연료 단위는 SimBrief 설정(kg/lb)을 따른다
+export interface PrepInfo {
+  units: 'KG' | 'LB';
+  flightNo: string | null;
+  weights: {
+    zfw: number | null; maxZfw: number | null;
+    tow: number | null; maxTow: number | null;
+    ldw: number | null; maxLdw: number | null;
+    pax: number | null; cargo: number | null; zfwcg: number | null;
+  } | null;
+  fuel: { block: number | null; trip: number | null; altn: number | null; reserve: number | null; taxi: number | null; landing: number | null } | null;
+  takeoff: { v1: number | null; vr: number | null; v2: number | null; flaps: string | null; flex: number | null; src: string } | null;
+  landing: { vls: number | null; vapp: number | null; conf: string | null; src: string } | null;
+  dep: { elev: number; qnh: number | null; temp: number | null; wind: string | null; transAlt: number | null; thrRed: number; rwyLength: number | null };
+  arr: { elev: number; qnh: number | null; temp: number | null; wind: string | null; transLvl: number | null; minimum: number; rwyLength: number | null; headwind: number | null };
+  sidTopAlt: number | null;   // SID 고도 제한 중 가장 높은 값 (FCU 초기 고도 참고)
+}
+
+// 활주로·SID/STAR·항로는 FS2020 항법 데이터(Little Navmap DB)로 계산하고, SimBrief는 무게·연료 등에만 쓴다
+export interface RoutePlan {
+  source: 'simbrief' | 'manual';
+  loadedAt: string;                 // ISO 시각
+  dep: { icao: string; name: string; rwy: string | null };
+  arr: { icao: string; name: string; rwy: string | null };
+  rwyNote: string;                  // 활주로를 고른 근거
+  altn: string | null;
+  crzAlt: number | null;            // ft
+  crzNote: string;                  // 순항 고도 근거 (SimBrief / 권장)
+  costIndex: number | null;
+  blockFuel: { value: number; unit: 'KG' | 'LB' } | null;
+  sid: string | null;
+  sidTrans: string | null;
+  star: string | null;
+  starTrans: string | null;
+  appr: { label: string; ils: string | null; ilsFreq: string | null; type: string; suffix: string | null } | null;
+  via: string | null;
+  route: string;                    // SID 끝 ~ STAR 시작 (MCDU 입력용)
+  simbriefRoute: string | null;     // SimBrief OFP 경로 (AIRAC가 달라 다를 수 있다)
+  fixes: RouteFix[];
+  distance: number;                 // NM
+  warnings: string[];
+  prep: PrepInfo;
+  plnPath: string | null;           // 게임 PC에 저장한 MSFS .PLN 파일 위치
+}
+
+// 지도에 그리는 주변 공항 / VOR / NDB (Little Navmap DB)
+export interface MapNavItem {
+  ident: string;
+  kind: 'apt' | 'vor' | 'ndb';
+  lat: number;
+  lon: number;
+}
+
+export interface RouteProgress {
+  next: number;       // fixes 배열에서 다음 지점의 인덱스
+  distNext: number;   // NM
+  distDest: number;   // NM, 경로를 따라 남은 거리
+}
+
+export interface RouteInfo {
+  plan: RoutePlan | null;
+  // 항법 데이터 상태. null이면 Little Navmap DB를 찾지 못한 것
+  navdata: { airac: string | null; loadedAt: string | null; path: string } | null;
+}
+
+// --- 메시지 ---
+
+export interface StatusMessage {
+  type: 'status';
+  sim: 'connected' | 'disconnected';
+  source: 'simconnect' | 'mock';
+  aircraft: AircraftInfo | null;
+  // 오토파일럿 조작 불가 사유 (null이면 조작 가능)
+  apUnavailable: string | null;
+}
+
+export interface FlightMessage {
+  type: 'flight';
+  data: FlightData;
+  phase: FlightPhase;
+  progress: RouteProgress | null;
+}
+
+export interface RouteMessage {
+  type: 'route';
+  data: RouteInfo;
+}
+
+export interface AutopilotMessage {
+  type: 'autopilot';
+  data: AutopilotState | null;
+}
+
+export interface VoiceMessage {
+  type: 'voice';
+  settings: VoiceSettings;
+  learning: boolean;
+  family: VoiceFamily;
+  pcAvailable: boolean;           // 게임 PC 음성(Windows) 사용 가능 여부
+}
+
+// 체크리스트 다음 항목 (조이스틱 버튼)
+export interface ChecklistNextMessage {
+  type: 'checklist.next';
+}
+
+export type ServerMessage = StatusMessage | FlightMessage | AutopilotMessage | RouteMessage | VoiceMessage | ChecklistNextMessage;
+
+// HTTP: POST /api/route 요청 본문. simbrief(사용자명/ID) 또는 dep+arr 중 하나
+export interface RouteRequest {
+  simbrief?: string;
+  dep?: string;
+  arr?: string;
+}
+
+export interface CommandMessage {
+  type: 'command';
+  command: Command;
+}
+
+export type ClientMessage = CommandMessage;
+
+export const DEFAULT_PORT = 8787;
+export const WS_PATH = '/ws';

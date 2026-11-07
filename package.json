@@ -1,0 +1,33 @@
+{
+  "name": "tablet-efb",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FS2020 태블릿 터치 EFB: SimConnect 브리지 서버 + 웹 UI",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.server.json && vite build",
+    "start": "node dist/server/index.js",
+    "mock": "node dist/server/index.js --mock",
+    "dev:server": "tsx watch src/server/index.ts --mock",
+    "dev:web": "vite",
+    "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json --noEmit"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@fontsource/b612": "^5.3.0",
+    "@fontsource/b612-mono": "^5.3.0",
+    "leaflet": "^1.9.4",
+    "node-simconnect": "^4.2.1",
+    "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "@types/leaflet": "1.9",
+    "@types/node": "^22.20.5",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.0",
+    "vite": "^7.3.7"
+  }
+}

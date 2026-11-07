@@ -2,6 +2,7 @@
   "name": "tablet-efb",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "FS2020 태블릿 터치 EFB: SimConnect 브리지 서버 + 웹 UI",
   "type": "module",
   "scripts": {

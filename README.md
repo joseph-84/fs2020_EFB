@@ -100,3 +100,11 @@ src/
 - [~] 음성 콜아웃(04 프로젝트): 상태바 VOICE 버튼과 설정 패널, 콜아웃 9개(기체별 켜고 끄기), 게임 PC 출력(2026-11-07 태블릿 출력 제거, 게임 PC 고정), CHECKLIST 음성 진행과 조이스틱 버튼. 모의 비행으로 검증 (2026-11-07), 실기 테스트 대기 (TESTING.md 14장)
 - [~] v2 화면: FCU·FLIGHT를 FLY 하나로 통합, MAP 탭 추가 (서버 `/api/map/nav`: 화면 범위의 공항·VOR·NDB). 시안 v2 승인 (2026-11-07). 모의 데이터로 검증, 실기 테스트 대기 (TESTING.md 15·16장)
 - [~] M5 ROUTE: FS2020 항법 데이터(Little Navmap DB)로 경로 계산, SimBrief는 연료·CI·대체 공항만, 위치 기준 진행 표시, FLIGHT 탭 NEXT WPT/DESTINATION: 모의 데이터로 검증 (2026-11-07), 실기 테스트 대기 (TESTING.md 12장)
+
+## 라이선스
+- 이 프로젝트의 코드와 문서: [MIT](LICENSE)
+- 함께 쓰는 라이브러리와 데이터는 각자의 라이선스를 따른다. 저장소에는 포함하지 않고 `npm install`이나 실행할 때 받는다.
+  - Leaflet: BSD-2-Clause · B612 / B612 Mono 글꼴: OFL-1.1 · ws: MIT · node-simconnect: LGPL-3.0 (수정 없이 npm 패키지로 사용)
+  - 지도 배경: © OpenStreetMap contributors, SRTM · © OpenTopoMap (CC-BY-SA). 화면에 출처를 표시한다
+  - FS2020 항법 데이터(Little Navmap DB)는 사용자 PC에서 만든 것을 읽기만 하며 배포하지 않는다
+- Microsoft Flight Simulator, Airbus, FlyByWire, Cessna, SimBrief는 각 소유자의 상표이며 이 프로젝트와 관계가 없다.

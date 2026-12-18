@@ -1,3 +1,4 @@
+import { a320Landing, a320Takeoff } from '../../shared/fuel.js';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -159,15 +160,6 @@ const TRANS_ALT: Array<[string, number]> = [
 ];
 const defaultTransAlt = (icao: string) => TRANS_ALT.find(([p]) => icao.startsWith(p))?.[1] ?? null;
 
-// A320 계열 근사 속도 (SimBrief TLR이 없을 때 참고용). 무게는 kg
-function a320Takeoff(towKg: number) {
-  const vr = Math.round(1.25 * (towKg / 1000) + 57);
-  return { v1: vr - 2, vr, v2: vr + 4 };
-}
-function a320Landing(ldwKg: number, hw: number) {
-  const vls = Math.round(1.1 * (ldwKg / 1000) + 65.5);
-  return { vls, vapp: vls + Math.min(15, Math.max(5, Math.round(Math.max(0, hw) / 3))) };
-}
 const LB = 0.45359237;
 
 export async function buildPlan(nav: NavDb, req: RouteRequest, aircraft: AircraftKind | undefined): Promise<RoutePlan> {

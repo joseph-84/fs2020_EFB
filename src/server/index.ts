@@ -21,7 +21,8 @@ import {
   type VoiceMessage,
   type VoiceSettings,
   CALLOUTS,
-  MCDU_KEYS
+  MCDU_KEYS,
+  type SwitchValues
 } from '../shared/protocol.js';
 import { MockSource, type MockAircraft } from './sim/mock-source.js';
 import { SimConnectSource } from './sim/simconnect-source.js';
@@ -36,6 +37,7 @@ import { PcSpeaker } from './voice/pc-speaker.js';
 import { DEFAULT_VOICE, familyOf, isOn, loadVoice, mergeVoice, saveVoice } from './voice/settings.js';
 import { FakeFbwMcdu } from './mcdu/fake-fbw.js';
 import { McduService } from './mcdu/service.js';
+import { simLoad, type SimLoad } from '../shared/fuel.js';
 import { SimBridgeClient, type McduLink } from './mcdu/simbridge.js';
 
 const args = process.argv.slice(2);
@@ -95,6 +97,9 @@ if (useMock && mockAircraft === 'fbw') {
 }
 const mcdu = new McduService(source, mcduLink);
 let mcduDirty = false;
+let latestSwitches: SwitchValues | null = null;
+let simWeights: SimLoad | null = null;
+let switchesDirty = false;
 mcdu.on('change', () => { mcduDirty = true; });
 
 const voiceMessage = (): VoiceMessage => ({ type: 'voice', settings: voice, learning, family: familyOf(aircraft?.kind), pcAvailable: pc.available });
@@ -252,6 +257,7 @@ wss.on('connection', (ws, req) => {
   send(ws, voiceMessage());
   send(ws, { type: 'autopilot', data: latestAp });
   send(ws, { type: 'mcdu', data: mcdu.state() });
+  send(ws, { type: 'switches', data: latestSwitches, load: simWeights });
   ws.on('message', (raw) => {
     const cmd = parseCommand(raw.toString());
     if (cmd && cmd.name.startsWith('voice.')) handleVoice(cmd as Extract<Command, { name: `voice.${string}` }>);
@@ -311,7 +317,11 @@ source.on('connection', (connected) => {
     phase.reset();
     callouts.reset();
     mcdu.setAircraft(null);
+    latestSwitches = null;
+    simWeights = null;
+    mcdu.setSim(null);
     broadcast({ type: 'autopilot', data: null });
+    broadcast({ type: 'switches', data: null, load: null });
   }
   broadcast(statusMessage());
 });
@@ -325,6 +335,15 @@ source.on('aircraft', (info, unavailable) => {
   broadcast(voiceMessage());
   apUnavailable = unavailable;
   broadcast(statusMessage());
+});
+source.on('switches', (values) => {
+  latestSwitches = values;
+  // 무게는 지상에서 이륙 전까지만 읽는다 (이륙 후에는 마지막 값을 유지해 속도가 흔들리지 않게)
+  if (latestFlight?.onGround !== false && (phase.current === 'preflight' || phase.current === 'taxi')) {
+    simWeights = simLoad(values);
+    mcdu.setSim(simWeights);
+  }
+  switchesDirty = true;
 });
 source.on('autopilot', (state) => {
   latestAp = state;
@@ -365,6 +384,10 @@ setInterval(() => {
   if (mcduDirty) {
     broadcast({ type: 'mcdu', data: mcdu.state() });
     mcduDirty = false;
+  }
+  if (switchesDirty) {
+    broadcast({ type: 'switches', data: latestSwitches, load: simWeights });
+    switchesDirty = false;
   }
 }, BROADCAST_MS);
 

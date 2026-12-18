@@ -5,6 +5,7 @@ import {
 } from '../../shared/protocol.js';
 import type { SimSource } from '../sim/source.js';
 import type { McduLink } from './simbridge.js';
+import { effectivePrep, type SimLoad } from '../../shared/fuel.js';
 
 // MCDU 자동 입력 + 터치 키패드.
 // 키는 FBW + SimBridge면 SimBridge로, 아니면 MobiFlight WASM 모듈로 H:A320_Neo_CDU_1_BTN_<키>를 보낸다.
@@ -62,6 +63,7 @@ export interface McduServiceEvents { change: [] }
 export class McduService extends EventEmitter<McduServiceEvents> {
   private kind: AircraftKind | null = null;
   private plan: RoutePlan | null = null;
+  private sim: SimLoad | null = null;
   private steps: StepDef[] = [];
   private builtFor = '';
   private selected = 0;
@@ -86,6 +88,16 @@ export class McduService extends EventEmitter<McduServiceEvents> {
     this.stopRun();
     this.rebuild(true);
     this.emit('change');
+  }
+
+  // 시뮬레이터 실제 무게·연료 (SimBrief가 없을 때 INIT B·PERF 값에 쓴다)
+  setSim(sim: SimLoad | null): void {
+    const sig = (x: SimLoad | null) => (x ? `${Math.round(x.zfw / 100)}|${Math.round(x.fuel / 100)}` : '');
+    if (sig(sim) === sig(this.sim)) return;
+    this.sim = sim;
+    const before = this.builtFor;
+    this.rebuild();
+    if (this.builtFor !== before) this.emit('change');
   }
 
   setPlan(plan: RoutePlan | null): void {
@@ -117,6 +129,9 @@ export class McduService extends EventEmitter<McduServiceEvents> {
       keys: this.airbus ? this.keysPath() : null,
       wasm: this.source.wasm,
       simbridge: this.screen !== null,
+      simbridgeServer: this.link?.serverUp ?? false,
+      simbridgeAddr: this.link?.addr ?? null,
+      aircraft: this.kind === 'fbw-a32nx' ? 'fbw' : this.kind === 'asobo-a320' ? 'asobo' : null,
       screen: this.screen,
       steps: this.steps.map((s) => s.meta),
       selected: this.selected,
@@ -157,11 +172,12 @@ export class McduService extends EventEmitter<McduServiceEvents> {
   // 단계 목록은 기체·경로·화면 연결이 바뀔 때 다시 만든다. 같은 구성이면 진행 상태를 유지한다
   private rebuild(force = false): void {
     if (this.running) return;
-    const key = `${this.kind}|${this.plan?.loadedAt}|${this.guided}`;
+    const simKey = this.plan && !this.plan.prep.weights && this.sim ? `${Math.round(this.sim.zfw / 100)}|${Math.round(this.sim.fuel / 100)}` : '';
+    const key = `${this.kind}|${this.plan?.loadedAt}|${this.guided}|${simKey}`;
     if (!force && key === this.builtFor) return;
     const prev = new Map(this.steps.map((s) => [s.meta.id, s.meta.state] as const));
     this.builtFor = key;
-    this.steps = this.airbus && this.plan ? buildSteps(this.plan, this.kind === 'fbw-a32nx', this.guided) : [];
+    this.steps = this.airbus && this.plan ? buildSteps({ ...this.plan, prep: effectivePrep(this.plan, null, this.sim, false) }, this.kind === 'fbw-a32nx', this.guided) : [];
     if (!force) for (const s of this.steps) if (s.run && prev.get(s.meta.id) === 'done') s.meta.state = 'done';
     this.selected = Math.max(0, this.steps.findIndex((s) => s.run && s.meta.state !== 'done'));
     this.message = this.airbus && !this.plan ? 'ROUTE 탭에서 경로를 먼저 불러오세요.' : null;
@@ -541,7 +557,8 @@ function buildSteps(p: RoutePlan, fbw: boolean, guided: boolean): StepDef[] {
   // 5. INIT B (FBW만, 엔진 시동 전)
   const zfw = w?.zfw ? tons(w.zfw) : null;
   const zfwcg = w?.zfwcg ?? null;
-  const block = tons(f?.block);
+  // 시뮬레이터에 실제로 실린 연료가 있으면 그 값 (SimBrief 없이 월드맵에서 넣은 경우)
+  const block = tons(p.prep.weightSrc === 'sim' && p.prep.sim ? p.prep.sim.fuel : f?.block);
   steps.push(step('initb', '연료·무게', fbw ? 'INIT B (엔진 시동 전)' : '월드맵 무게 및 균형',
     vals(['ZFW', zfw], ['ZFWCG', zfwcg ?? (fbw ? 'flyPad' : null)], ['BLOCK', block]),
     fbw ? async (c) => {

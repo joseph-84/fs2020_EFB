@@ -11,7 +11,7 @@ import {
 } from 'node-simconnect';
 import { classifyAircraft } from '../aircraft.js';
 import type { AircraftAdapter, VarDef } from '../adapters/adapter.js';
-import type { FlightData } from '../../shared/protocol.js';
+import { SWITCH_VARS, type FlightData, type SwitchValues } from '../../shared/protocol.js';
 import { MobiFlightWasm } from './mobiflight.js';
 import { SimSource } from './source.js';
 
@@ -19,8 +19,8 @@ const APP_NAME = 'Tablet EFB Bridge';
 const RETRY_MS = 5000;
 const LB_TO_KG = 0.45359237;
 
-enum Def { Flight = 1, Title = 2, Autopilot = 3 }
-enum Req { Flight = 1, Title = 2, Autopilot = 3 }
+enum Def { Flight = 1, Title = 2, Autopilot = 3, Switches = 4 }
+enum Req { Flight = 1, Title = 2, Autopilot = 3, Switches = 4 }
 
 // 조이스틱 버튼 (체크리스트 다음 항목). 조이스틱 4개 × 버튼 32개를 모두 받아 두고 설정된 버튼만 쓴다.
 // maskable=false라 버튼은 시뮬레이터에서도 원래대로 동작한다
@@ -165,10 +165,16 @@ export class SimConnectSource extends SimSource {
       handle.addToDataDefinition(Def.Flight, name, unit, SimConnectDataType.FLOAT64);
     }
     handle.addToDataDefinition(Def.Title, 'TITLE', null, SimConnectDataType.STRING256);
+    // 체크리스트 자동 체크용 스위치: 1초마다, 바뀔 때만
+    for (const [, name, unit] of SWITCH_VARS) {
+      handle.addToDataDefinition(Def.Switches, name, unit, SimConnectDataType.FLOAT64);
+    }
 
     // 비행 데이터: 매 sim frame 중 6프레임마다 (약 5~10Hz)
     handle.requestDataOnSimObject(Req.Flight, Def.Flight, SimConnectConstants.OBJECT_ID_USER,
       SimConnectPeriod.SIM_FRAME, DataRequestFlag.DATA_REQUEST_FLAG_DEFAULT, 0, 6);
+    handle.requestDataOnSimObject(Req.Switches, Def.Switches, SimConnectConstants.OBJECT_ID_USER,
+      SimConnectPeriod.SECOND, DataRequestFlag.DATA_REQUEST_FLAG_CHANGED);
     // 기체 이름: 바뀔 때만
     handle.requestDataOnSimObject(Req.Title, Def.Title, SimConnectConstants.OBJECT_ID_USER,
       SimConnectPeriod.SECOND, DataRequestFlag.DATA_REQUEST_FLAG_CHANGED);
@@ -189,6 +195,10 @@ export class SimConnectSource extends SimSource {
           const v: Record<string, number> = {};
           for (const [name] of this.apVars) v[name] = recv.data.readFloat64();
           this.setAutopilotValues(v);
+        } else if (recv.requestID === Req.Switches) {
+          const v: SwitchValues = {};
+          for (const [key] of SWITCH_VARS) v[key] = recv.data.readFloat64();
+          this.emit('switches', v);
         } else if (recv.requestID === Req.Title) {
           const info = classifyAircraft(recv.data.readString256());
           console.log(`[simconnect] 기체: ${info.title} (${info.kind})`);

@@ -252,7 +252,15 @@ function connect(): void {
       renderRouteSide(lastFlight, null);
     }
     else if (msg.type === 'autopilot') fcu.update(msg.data);
-    else if (msg.type === 'mcdu') mcdu.update(msg.data);
+    else if (msg.type === 'mcdu') {
+      mcdu.update(msg.data);
+      // MCDU 자동 입력 단계가 모두 끝나면(건너뜀 포함) 체크리스트의 MCDU 줄을 자동 체크
+      const steps = msg.data.steps;
+      checklist.setMcduDone(steps.length ? steps.every((st) => st.state === 'done' || st.state === 'skip') : null);
+    } else if (msg.type === 'switches') {
+      checklist.setSwitches(msg.data);
+      prep.setSimLoad(msg.load);
+    }
   };
   ws.onclose = () => {
     renderConnection('down', '브리지 서버 연결 끊김');

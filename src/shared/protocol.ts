@@ -124,6 +124,10 @@ export interface PrepInfo {
   dep: { elev: number; qnh: number | null; temp: number | null; wind: string | null; transAlt: number | null; thrRed: number; rwyLength: number | null };
   arr: { elev: number; qnh: number | null; temp: number | null; wind: string | null; transLvl: number | null; minimum: number; rwyLength: number | null; headwind: number | null };
   sidTopAlt: number | null;   // SID 고도 제한 중 가장 높은 값 (FCU 초기 고도 참고)
+  // 아래는 화면·MCDU에서 effectivePrep()이 채운다 (서버가 보내는 plan에는 없음)
+  sim?: { fuel: number; zfw: number; tow: number } | null;   // 시뮬레이터 실제값 (kg)
+  weightSrc?: 'simbrief' | 'sim' | 'plan' | null;            // 무게 출처
+  estimate?: { trip: number; contingency: number; altn: number; reserve: number; taxi: number; extra: number; block: number };
 }
 
 // 활주로·SID/STAR·항로는 FS2020 항법 데이터(Little Navmap DB)로 계산하고, SimBrief는 무게·연료 등에만 쓴다
@@ -209,6 +213,9 @@ export interface McduState {
   keys: 'simbridge' | 'mobiflight' | null;  // 키를 보내는 경로 (null = 보낼 수 없음)
   wasm: 'ok' | 'missing' | 'checking' | 'offline';  // MobiFlight WASM 모듈
   simbridge: boolean;                       // SimBridge로 FBW MCDU 화면을 받는 중
+  simbridgeServer: boolean;                 // SimBridge 프로그램에 접속됨 (기체 화면은 아직일 수 있음)
+  simbridgeAddr: string | null;             // SimBridge 주소 (안내용)
+  aircraft: 'fbw' | 'asobo' | null;
   screen: McduScreen | null;
   steps: McduStep[];
   selected: number;                         // 선택한 단계 (이 단계만 / 여기부터)
@@ -297,7 +304,44 @@ export interface ChecklistNextMessage {
   type: 'checklist.next';
 }
 
-export type ServerMessage = StatusMessage | FlightMessage | AutopilotMessage | RouteMessage | VoiceMessage | ChecklistNextMessage | McduMessage;
+// --- 체크리스트 자동 체크용 스위치 상태 ---
+// 표준 SimVar만 쓴다. 기본 A320(Asobo) 기준이며 FBW는 일부만 맞는다 (web/checklists.ts의 fbw 표시).
+// [키, SimVar, 단위]. 값은 bool이면 0/1, 그 밖은 숫자 그대로
+export const SWITCH_VARS = [
+  ['bat1', 'ELECTRICAL MASTER BATTERY:1', 'bool'],
+  ['bat2', 'ELECTRICAL MASTER BATTERY:2', 'bool'],
+  ['extPwr', 'EXTERNAL POWER ON:1', 'bool'],
+  ['apuMaster', 'APU SWITCH', 'bool'],
+  ['apuRpm', 'APU PCT RPM', 'percent over 100'],
+  ['apuBleed', 'BLEED AIR APU', 'bool'],
+  ['beacon', 'LIGHT BEACON', 'bool'],
+  ['nav', 'LIGHT NAV', 'bool'],
+  ['logo', 'LIGHT LOGO', 'bool'],
+  ['strobe', 'LIGHT STROBE', 'bool'],
+  ['landing', 'LIGHT LANDING', 'bool'],
+  ['taxi', 'LIGHT TAXI', 'bool'],
+  ['seatbelt', 'CABIN SEATBELTS ALERT SWITCH', 'bool'],
+  ['parkBrake', 'BRAKE PARKING POSITION', 'bool'],
+  ['flaps', 'FLAPS HANDLE INDEX', 'number'],
+  ['gearDown', 'GEAR HANDLE POSITION', 'bool'],
+  ['spoilerArm', 'SPOILERS ARMED', 'bool'],
+  ['eng1', 'GENERAL ENG COMBUSTION:1', 'bool'],
+  ['eng2', 'GENERAL ENG COMBUSTION:2', 'bool'],
+  // PREP 무게·연료 (월드맵 무게 및 균형에서 넣은 값)
+  ['totalLb', 'TOTAL WEIGHT', 'pounds'],
+  ['fuelLb', 'FUEL TOTAL QUANTITY WEIGHT', 'pounds']
+] as const;
+export type SwitchKey = typeof SWITCH_VARS[number][0];
+export type SwitchValues = Partial<Record<SwitchKey, number>>;
+
+export interface SwitchesMessage {
+  type: 'switches';
+  data: SwitchValues | null; // null = 시뮬레이터 연결 없음
+  // 무게·연료 실제값 (kg). 이륙 전까지 갱신하고 이륙 후에는 마지막 값을 유지한다
+  load: { fuel: number; zfw: number; tow: number } | null;
+}
+
+export type ServerMessage = StatusMessage | FlightMessage | AutopilotMessage | RouteMessage | VoiceMessage | ChecklistNextMessage | McduMessage | SwitchesMessage;
 
 // HTTP: POST /api/route 요청 본문. simbrief(사용자명/ID) 또는 dep+arr 중 하나
 export interface RouteRequest {

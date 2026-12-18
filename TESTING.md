@@ -221,10 +221,10 @@ FCU 화면을 띄워 놓고 태블릿으로 조작하면서 가상 콕핏의 FCU
 | # | 확인 내용 | 기대 결과 | 결과 | 메모 |
 |---|---|---|---|---|
 | 11-1 | 주기장 | 상태바와 FLIGHT 아래쪽에 `PREFLIGHT` | | |
-| 11-2 | 지상 이동 시작 (3kt 이상) | `TAXI`. CHECKLIST가 BEFORE TAKEOFF로 자동 선택 | | |
+| 11-2 | 지상 이동 시작 (3kt 이상) | `TAXI`. A320은 TAXI → BEFORE TAKEOFF 순서로 자동 선택 (Cessna는 BEFORE TAKEOFF) | | |
 | 11-3 | 활주로 정지 대기 (홀드 쇼트) | 멈춰도 `TAXI` 유지 (PREFLIGHT로 돌아가지 않음) | | |
 | 11-4 | 이륙 활주 (40kt 이상) ~ 1500ft | `TAKEOFF` | | |
-| 11-5 | 상승 | `CLIMB`. AFTER TAKEOFF / CLIMB 자동 선택 | | |
+| 11-5 | 상승 | `CLIMB`. A320은 AFTER TAKEOFF, Cessna는 TAKEOFF / CLIMB 자동 선택 | | |
 | 11-6 | 순항 | `CRUISE` (A320은 이 단계 체크리스트 없음, Cessna는 CRUISE) | | |
 | 11-7 | 강하 | `DESCENT`. A320은 APPROACH 자동 선택 | | |
 | 11-8 | 지면 3000ft 아래 강하 | `APPROACH`. A320은 LANDING 자동 선택 | | |
@@ -386,3 +386,58 @@ V1·Rotate·Minimums는 PREP 값을 쓰므로 ROUTE에서 SimBrief OFP를 먼저
 | 17-19 | SimBridge 없는 FBW | INIT A·INIT B·PERF가 들어가고 출발·항로·도착은 "수동"으로 값만 보여 줌 | | 글자가 빠지거나 순서가 바뀌면 메모 (키 간격 조정) |
 
 ★: 키 이름과 기본 A320의 줄 위치는 커뮤니티 자료와 FBW 소스로 맞췄다. 기본 A320(Asobo)은 실기에서 처음 확인한다.
+
+## 18. CHECKLIST 스위치 단위 + 자동 체크 (기본 A320)
+
+기본 A320으로 콜드앤다크에서 시작해 한 번 비행한다. 11장(단계 자동 선택)과 같이 해도 된다.
+줄 오른쪽 표시: 초록 `자동` = 스위치가 맞음, 주황 `지금 OFF` 등 = 읽을 수 있는데 아직 안 맞음, 회색 `직접` = 읽지 못하는 항목.
+
+| # | 확인 | 기대 결과 | 결과 | 메모 |
+|---|---|---|---|---|
+| 18-1 | 왼쪽 목록 | A320 FLOWS 13단계 (COLD & DARK ~ SECURING), 단계마다 체크 수 | | |
+| 18-2 | COCKPIT PREP에서 BAT 1·2를 켬 | `BAT 1 + 2` 줄이 주황 → 초록으로 바뀌고 저절로 체크 (1초 안) ★ | | 안 바뀌는 줄이 있으면 그 줄 이름과 콕핏 스위치 상태 |
+| 18-3 | 자동 항목 전부 (아래 표) | 콕핏 스위치를 바꾸면 해당 줄이 바뀜 ★ | | |
+| 18-4 | 반대로 된 표시 | 스위치는 켰는데 주황(`지금 OFF`)이거나, 끄는 항목인데 초록 | | 이런 줄은 직접으로 바꾸거나 변수를 고친다 |
+| 18-5 | 체크된 뒤 스위치를 다시 바꿈 | 이미 체크된 줄은 그대로 체크 (예: COCKPIT PREP의 APU BLEED ON은 AFTER START에서 꺼도 유지) | | |
+| 18-6 | 자동 체크된 줄을 눌러 풂 | 풀린 채로 남음 (스위치가 맞아도 다시 체크하지 않음). `리셋`하면 다시 자동 | | |
+| 18-7 | `남은 것만 보기` | 체크된 줄이 숨겨짐. 다시 누르면 보임 | | |
+| 18-8 | 긴 목록(COCKPIT PREP 14줄) | 두 칸으로 나뉘고, 넘치면 그 안에서 스크롤. 1초마다 화면이 다시 그려져도 스크롤 위치 유지 | | |
+| 18-9 | MCDU 탭 자동 입력을 끝까지 | COCKPIT PREP `INIT · F-PLN · PERF`, BEFORE START `T.O DATA`가 자동 체크 | | |
+| 18-10 | 음성 진행 켬 | 읽는 줄에 하늘색 테두리. 그 스위치를 켜면 저절로 체크되고 다음 줄을 읽음 | | |
+| 18-11 | FBW로 바꿈 | 같은 13단계. 기어·플랩·스포일러·엔진·MCDU만 자동, 나머지는 직접 | | FBW에서 맞는 다른 줄이 있으면 메모 |
+
+자동 항목과 쓰는 변수 (★ 기본 A320에서 실제 값 확인 필요):
+
+| 항목 | SimVar | 
+|---|---|
+| BAT 1 + 2 | `ELECTRICAL MASTER BATTERY:1`, `:2` |
+| EXT PWR | `EXTERNAL POWER ON:1` |
+| APU MASTER SW / APU START(AVAIL) | `APU SWITCH` / `APU PCT RPM` 95% 이상 |
+| APU BLEED | `BLEED AIR APU` |
+| BEACON, NAV & LOGO, STROBE, LAND, NOSE(TAXI) | `LIGHT BEACON`, `LIGHT NAV`+`LIGHT LOGO`, `LIGHT STROBE`, `LIGHT LANDING`, `LIGHT TAXI` |
+| SEAT BELTS | `CABIN SEATBELTS ALERT SWITCH` |
+| PARKING BRAKE | `BRAKE PARKING POSITION` |
+| FLAPS | `FLAPS HANDLE INDEX` (0 = UP, 1~3, 4 = FULL로 가정) |
+| LDG GEAR | `GEAR HANDLE POSITION` |
+| GND SPOILERS | `SPOILERS ARMED` |
+| ENG 1·2 MASTER | `GENERAL ENG COMBUSTION:1`, `:2` (엔진이 실제로 돌고 있는지) |
+
+★: STROBE는 A320에서 AUTO 위치가 있어 지상에서 OFF로 읽힐 수 있다. NOSE LT의 T.O 위치와 RWY TURN OFF는 따로 읽지 않는다(직접).
+
+## 19. PREP 연료·무게 (SimBrief 없이)
+
+기본 A320, ROUTE 탭에서 출발·도착만 넣어 계산(SimBrief 없이)한 뒤 PREP 탭.
+
+| # | 확인 | 기대 결과 | 결과 | 메모 |
+|---|---|---|---|---|
+| 19-1 | PREP 왼쪽 | FUEL PLAN(승객·화물·대체 공항 거리·추가 연료, BLOCK)과 IN SIM 두 칸 | | |
+| 19-2 | −/+ 버튼 | BLOCK과 예상 ZFW·TOW가 바로 바뀜. 다시 열어도 입력값 유지 | | |
+| 19-3 | 월드맵 → 무게 및 균형에서 BLOCK만큼 연료, 승객·화물을 넣음 | IN SIM 탑재 연료가 넣은 값과 같고 "계획과 맞음"(±100kg) ★ | | 다르면 월드맵에 보이는 연료(kg)와 EFB 값 |
+| 19-4 | IN SIM ZFW·TOW | 월드맵 무게 및 균형 화면의 값과 같음 ★ | | |
+| 19-5 | V속도 | TAKEOFF·LANDING에 "근사값 · 시뮬레이터 무게"와 숫자 | | |
+| 19-6 | MCDU 탭 | PERF 단계에 V1·VR·V2·FLAPS 1이 들어 있고 자동 입력됨 | | |
+| 19-7 | 이륙 후 | IN SIM이 "이륙 전 값"으로 바뀌고 숫자가 더 이상 줄지 않음. V속도도 그대로 | | |
+| 19-8 | 착륙 후 남은 연료 | 계획 FINAL RES + ALTN 근처면 근사가 맞음 | | 출발·도착, 순항고도, 출발 시 연료, 착륙 시 남은 연료를 적어 주면 계산식을 맞춘다 |
+| 19-9 | SimBrief로 불러오기 | 왼쪽 위는 SimBrief FUEL, 아래는 IN SIM(SimBrief 계획과 비교) | | |
+
+★: `TOTAL WEIGHT`, `FUEL TOTAL QUANTITY WEIGHT`(파운드)를 kg로 바꿔 쓴다. ZFW = 총중량 − 연료, TOW = 총중량 − TAXI 200kg.

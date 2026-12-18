@@ -1,5 +1,6 @@
 import { classifyAircraft } from '../aircraft.js';
 import type { AircraftAdapter } from '../adapters/adapter.js';
+import type { SwitchValues } from '../../shared/protocol.js';
 import { SimSource } from './source.js';
 
 export type MockAircraft = 'a320' | 'fbw' | 'cessna' | 'c152';
@@ -61,6 +62,7 @@ export class MockSource extends SimSource {
   readonly name = 'mock';
   private timer: NodeJS.Timeout | null = null;
   private t = 0;
+  private ticks = 0;
   private rateIdx = 2;
   private vars: Record<string, number>;
 
@@ -208,6 +210,8 @@ export class MockSource extends SimSource {
       lon,
       spoilers: this.t > 139 && this.t < 165 ? 1 : 0
     });
+    // 스위치는 1초마다 (실제 SimConnect도 1초 주기)
+    if (this.ticks++ % 10 === 0) this.emit('switches', mockSwitches(this.t));
     if (this.adapter) {
       const v: Record<string, number> = {};
       for (const [name] of this.adapter.vars) v[name] = this.vars[name] ?? 0;
@@ -246,6 +250,28 @@ const PROFILE: Key[] = [
   [170, 0, 0, 0, true, 1],
   [185, 0, 0, 0, true, 1]
 ];
+
+// 모의 비행에 맞춘 스위치 상태 (체크리스트 자동 체크 확인용). 일부는 일부러 맞지 않게 둔다 (예: 주기 중 APU BLEED OFF)
+function mockSwitches(t: number): SwitchValues {
+  const b = (x: boolean) => (x ? 1 : 0);
+  const air = t >= 41 && t < 140;
+  const engines = t >= 6 && t < 172;
+  return {
+    bat1: 1, bat2: 1,
+    extPwr: b(t < 6),
+    apuMaster: b(t < 9 || t >= 150), apuRpm: t < 9 || t >= 152 ? 1 : 0, apuBleed: b(t >= 172),
+    beacon: b(t >= 4 && t < 175), nav: 1, logo: b(t >= 2),
+    strobe: b(t >= 30 && t < 142), landing: b((t >= 30 && t < 60) || (t >= 110 && t < 142)), taxi: b((t >= 10 && t < 45) || (t >= 142 && t < 170)),
+    seatbelt: b(t >= 3 && t < 172),
+    parkBrake: b(t < 10 || t >= 170),
+    flaps: t >= 8 && t < 52 ? 1 : t >= 118 && t < 143 ? 4 : 0,
+    gearDown: b(!(air && t > 44 && t < 125)),
+    spoilerArm: b((t >= 8 && t < 45) || (t >= 115 && t < 141)),
+    eng1: b(engines), eng2: b(engines),
+    // 월드맵에서 연료 3,960kg, ZFW 58.4t를 넣었다고 보고 시동 후부터 줄인다
+    ...(() => { const fuel = 3960 - Math.max(0, Math.min(t, 172) - 6) * 12; return { fuelLb: fuel / 0.45359237, totalLb: (58400 + fuel) / 0.45359237 }; })()
+  };
+}
 
 function profileAt(t: number) {
   let i = 1;

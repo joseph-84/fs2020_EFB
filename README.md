@@ -13,6 +13,13 @@
   - 왼쪽 자동 입력(ROUTE·PREP 값 → MCDU 6단계), 오른쪽 터치 MCDU 키패드 + 화면(FBW SimBridge)
   - 사용자 요청: "첨부터 경로 입력할때 너무 힘들어요", FBW·기본 A320 둘 다, 방식은 A+B(자동 입력 + 터치 키패드)
   - **승인 (2026-12-18)**. 수정 요청 없음. SimBridge를 몰라도 쓸 수 있게(없으면 키패드·고정 위치 단계만), MobiFlight Connector는 켜 둘 필요 없음(WASM 모듈만)
+- CHECKLIST 개선 시안 (2026-12-18): https://claude.ai/artifact/FZ2bmvd9F8eEYNnT5YdVmj
+  - 사용자 요청: "체크리스트에 따라 버튼이나 스위치 하나하나 체크할 수 있도록". 범위는 콜드앤다크부터 전부, 자동 체크 + 수동, 기본 A320 먼저 (사용자 선택)
+  - 스위치마다 한 줄, 콕핏 위치(오버헤드·페데스탈·FCU/EFIS·메인 패널·MCDU)별 묶음, 줄 오른쪽에 자동/지금 OFF/직접 표시
+  - **승인 (2026-12-19)**. 수정 요청 없음
+- PREP 연료·무게 시안 (2026-12-19): https://claude.ai/artifact/GqTsKDc6rpPZXcrzvRVWja
+  - 사용자 질문: "simbrief를 쓰지 않으면 연료량이나 그런것들 계산이 불가능한건가요?" → EFB 계산(넣을 연료) + 시뮬레이터 실제값(넣은 무게·연료)을 같이 쓰기로 결정
+  - **승인 (2026-12-19)**. 수정 요청 없음
 
 ## 목표
 남는 태블릿을 조종석 옆 보조 화면 겸 터치 조작판으로 쓴다.
@@ -79,6 +86,7 @@
 ```
 src/
   shared/protocol.ts           서버 ⇄ UI 메시지 타입
+  shared/fuel.ts               SimBrief 없을 때 연료·무게 근사 계산, 시뮬레이터 실제 무게 (서버·화면 공용)
   server/index.ts              HTTP(정적 파일) + WebSocket 서버
   server/aircraft.ts           TITLE 기반 기체 판별
   server/adapters/             기체별 AP 어댑터 (공통 명령 → SimConnect 이벤트)
@@ -100,7 +108,7 @@ src/
   web/                         태블릿용 웹 UI (Vite + 바닐라 TS)
     fcu.ts                     FLY 화면의 FCU 카드 (Airbus / GA 레이아웃, 길게 누르기 반복, 현재 값 줄)
     map.ts                     MAP 탭 (Leaflet + OpenTopoMap, 경로·주변 공항/VOR·내 항공기, 진행 방향 위)
-    checklist.ts, checklists.ts  CHECKLIST 탭과 체크리스트 내용 (A320 NORMAL / Cessna 172)
+    checklist.ts, checklists.ts  CHECKLIST 탭과 체크리스트 내용 (A320 FLOWS 13단계 스위치 단위·자동 체크 조건 / Cessna 172)
     route.ts                   ROUTE 탭
     prep.ts, setup.ts          PREP 탭과 기체별 입력 순서
     mcdu.ts                    MCDU 탭 (자동 입력 단계, 터치 키패드, FBW 화면)
@@ -122,6 +130,8 @@ src/
 - [~] M6 PREP 탭: 무게·연료(SimBrief), V속도(SimBrief TLR 또는 A320 근사), 기체별 입력 순서(FBW 8단계 / 기본 A320 9단계 / Cessna 5단계), MSFS .PLN 자동 저장(`문서\Tablet EFB`). 추가 시안 승인 (2026-11-07, 수정 요청 없음). 모의 OFP로 검증, 실기 테스트 대기 (TESTING.md 13장)
 - [~] 음성 콜아웃(04 프로젝트): 상태바 VOICE 버튼과 설정 패널, 콜아웃 9개(기체별 켜고 끄기), 게임 PC 출력(2026-11-07 태블릿 출력 제거, 게임 PC 고정), CHECKLIST 음성 진행과 조이스틱 버튼. 모의 비행으로 검증 (2026-11-07), 실기 테스트 대기 (TESTING.md 14장)
 - [~] v2 화면: FCU·FLIGHT를 FLY 하나로 통합, MAP 탭 추가 (서버 `/api/map/nav`: 화면 범위의 공항·VOR·NDB). 시안 v2 승인 (2026-11-07). 모의 데이터로 검증, 실기 테스트 대기 (TESTING.md 15·16장)
+- [~] PREP 연료·무게 (SimBrief 없이): FUEL PLAN(승객·화물·대체 공항·추가 연료 → TRIP·비상 5%·최종 예비 30분·TAXI·BLOCK, A320neo 근사) + IN SIM(`TOTAL WEIGHT`·`FUEL TOTAL QUANTITY WEIGHT`로 탑재 연료·ZFW·TOW, 계획과 비교, 이륙 후에는 이륙 전 값 유지). V속도 근사값과 MCDU INIT B·PERF 자동 입력이 이 값을 씀. 공용 계산 `src/shared/fuel.ts`. 시안 승인 (2026-12-19). 모의 데이터로 검증, 실기 테스트 대기 (TESTING.md 19장)
+- [~] CHECKLIST v2: 기본 A320 13단계(COLD & DARK ~ SECURING) 스위치 단위, 표준 SimVar 19개로 자동 체크(현재 목록에서 맞으면 체크해 두고 유지), MCDU 자동 입력 완료 연동, 남은 것만 보기. FBW는 기어·플랩·스포일러·엔진·MCDU만 자동, Cessna는 기존 목록(수동). 시안 승인 (2026-12-19). 모의 비행으로 자동 체크·풀기·리셋·스크롤 유지 검증 (2026-12-19), 실기 테스트 대기 (TESTING.md 18장)
 - [~] MCDU 탭: 시안 승인 (2026-12-18). 자동 입력 6단계(INIT A / 출발 / 항로 / 도착 / INIT B / PERF) + 터치 키패드. FBW 페이지 배치와 SimBridge 메시지 형식은 FBW·SimBridge 소스로 확인. 모의 FBW MCDU로 6단계 전체, 오류 후 계속, 화면 없는 경우(기본 A320 / SimBridge 없는 FBW) 키 순서 검증 (2026-12-18). 실기 테스트 대기 (TESTING.md 17장)
 - [~] M5 ROUTE: FS2020 항법 데이터(Little Navmap DB)로 경로 계산, SimBrief는 연료·CI·대체 공항만, 위치 기준 진행 표시, FLIGHT 탭 NEXT WPT/DESTINATION: 모의 데이터로 검증 (2026-11-07), 실기 테스트 대기 (TESTING.md 12장)
 

@@ -11,6 +11,8 @@ const C = (color: string, t: string) => `{${color}}${t}{end}`;
 export class FakeFbwMcdu extends EventEmitter<McduLinkEvents> implements McduLink {
   screen: McduScreen | null = null;
   version = 0;
+  readonly serverUp = true;
+  readonly addr = '모의 MCDU';
   private page: Page = 'init';
   private scratch = '';
   private msg: string | null = null;

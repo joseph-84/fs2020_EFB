@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { AircraftInfo, AutopilotState, Command, FlightData } from '../../shared/protocol.js';
+import type { AircraftInfo, AutopilotState, Command, FlightData, SwitchValues } from '../../shared/protocol.js';
 import type { AircraftAdapter, EventCall } from '../adapters/adapter.js';
 import { createAdapter } from '../adapters/index.js';
 import type { WasmState } from './mobiflight.js';
@@ -11,6 +11,7 @@ export interface SimSourceEvents {
   autopilot: [state: AutopilotState | null];
   joystick: [device: number, button: number];
   wasm: [state: WasmState];
+  switches: [values: SwitchValues];
 }
 
 // 시뮬레이터 데이터 공급원 공통 동작 (SimConnect 실연결 / 모의 데이터).

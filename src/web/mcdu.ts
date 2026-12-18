@@ -233,6 +233,7 @@ export class McduView {
     let text = '', kind = 'muted';
     if (!s?.supported) text = '';
     else if (s.keys === 'simbridge') { text = '화면 연결됨 (SimBridge)'; kind = 'ok'; }
+    else if (s.aircraft === 'fbw' && s.simbridgeServer && s.keys === 'mobiflight') text = '키패드만 · SimBridge 접속됨, 기체 화면 대기';
     else if (s.keys === 'mobiflight') text = '키패드만 (MobiFlight)';
     else if (s.wasm === 'missing') { text = 'MobiFlight WASM 모듈 없음'; kind = 'error'; }
     else if (s.wasm === 'checking') text = 'MobiFlight WASM 확인 중…';
@@ -250,8 +251,9 @@ export class McduView {
     let why = '';
     if (!s?.supported) why = '';
     else if (s.wasm === 'missing' && !s.keys) why = 'MobiFlight WASM 모듈이 없어요. Community 폴더에 mobiflight-event-module이 있는지 확인하세요 (MobiFlight Connector → Extras에서 설치).';
-    else if (s.steps.length && s.steps.some((x) => x.note?.includes('월드맵'))) why = '기본 A320은 MCDU 화면을 밖에서 읽을 수 없어요. 키 입력만 보냅니다.';
-    else why = 'SimBridge가 꺼져 있어요. 켜면 여기에 FBW MCDU 화면이 보입니다.';
+    else if (s.aircraft !== 'fbw') why = '기본 A320은 MCDU 화면을 밖에서 읽을 수 없어요. 키 입력만 보냅니다. (SimBridge는 FBW 전용이라 필요 없어요)';
+    else if (s.simbridgeServer) why = 'SimBridge에는 접속했는데 기체 MCDU가 아직 화면을 보내지 않아요. 콕핏에 들어간 상태인지, flyPad 설정 → SimBridge가 Enabled(또는 Auto)인지 확인하세요. 기체가 붙으면 화면에 "MCDU CONNECTED" 알림이 떠요.';
+    else why = `SimBridge 프로그램에 접속할 수 없어요 (${s.simbridgeAddr ?? '127.0.0.1:8380'}). FlyByWire Installer → SimBridge에서 Start를 누르세요. flyPad의 Enabled 설정만으로는 프로그램이 켜지지 않아요.`;
     if (why) note.append(el('span', '', why));
     box.append(note);
   }

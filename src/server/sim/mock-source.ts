@@ -101,9 +101,21 @@ export class MockSource extends SimSource {
         };
   }
 
+  // 모의 MCDU가 H 이벤트(키 누름)를 받는다
+  onHEvent: ((name: string) => void) | null = null;
+
+  execCalculator(code: string): boolean {
+    const h = /^\(>H:([A-Za-z0-9_]+)\)$/.exec(code.trim());
+    if (h) this.onHEvent?.(h[1]);
+    else console.log(`[mock] 계산기 코드 ${code}`);
+    return true;
+  }
+
   start(): void {
     console.log(`[mock] 기체: ${TITLES[this.aircraft]}`);
     this.emit('connection', true);
+    this.wasm = 'ok';
+    this.emit('wasm', 'ok');
     this.setAircraft(classifyAircraft(TITLES[this.aircraft]));
     this.timer = setInterval(() => this.tick(), 100);
   }

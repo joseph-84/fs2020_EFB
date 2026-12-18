@@ -1,6 +1,6 @@
 # 02. 태블릿 터치 EFB / 컴패니언 앱
 
-**상태:** M1~M6 + 음성 콜아웃(04) + v2 화면(FLY 통합·MAP) 구현 완료. 기본 A320 FCU·FLIGHT 실기 테스트 통과(2026-11-07, 게임 PC 로컬 브라우저). 태블릿 LAN 접속, Cessna, FBW(M3), 비행 단계·체크리스트(M4), ROUTE(M5)는 실기 미확인. 테스트 절차는 [TESTING.md](TESTING.md)
+**상태:** M1~M6 + 음성 콜아웃(04) + v2 화면(FLY 통합·MAP) + MCDU 탭 구현 완료. 기본 A320 FCU·FLIGHT 실기 테스트 통과(2026-11-07, 게임 PC 로컬 브라우저). 태블릿 LAN 접속, Cessna, FBW(M3), 비행 단계·체크리스트(M4), ROUTE(M5)는 실기 미확인. 테스트 절차는 [TESTING.md](TESTING.md)
 
 - 상세 기획: [PLAN.md](PLAN.md)
 - 디자인 시안 v1: https://claude.ai/artifact/8B8fXTzQWURHtG9J9a5FxE
@@ -8,6 +8,11 @@
   - 기준 해상도: 1440×960 (3:2 가로), 다크 테마, Airbus B612 글꼴
 - 검수 결과: **승인 (2026-10-22)**. 수정 요청 없음. 야간 모드는 추후 검토한다.
 - 디자인 시안 v2 (2026-11-07, 같은 캔버스 맨 아래 줄): FCU와 FLIGHT를 한 화면(FLY)으로 합치고 MAP 탭(지도·경로·내 위치)을 추가. 사용자 요청: "화면이 분리되어 있으니 보기가 영 불편". **승인 (2026-11-07)**. 수정 요청: 비행 단계 막대가 위 정보와 겹침 → 정보 띠 높이를 늘려 해결. 배경 지도는 권장안(인터넷 타일)으로 진행. CARTO 다크 타일이 API 키를 요구해 야간은 OpenTopoMap 색 반전으로 대체.
+
+- MCDU 탭 시안 (2026-12-18): https://claude.ai/artifact/RGRdJw5kUesDyDyRUm2Jac
+  - 왼쪽 자동 입력(ROUTE·PREP 값 → MCDU 6단계), 오른쪽 터치 MCDU 키패드 + 화면(FBW SimBridge)
+  - 사용자 요청: "첨부터 경로 입력할때 너무 힘들어요", FBW·기본 A320 둘 다, 방식은 A+B(자동 입력 + 터치 키패드)
+  - **승인 (2026-12-18)**. 수정 요청 없음. SimBridge를 몰라도 쓸 수 있게(없으면 키패드·고정 위치 단계만), MobiFlight Connector는 켜 둘 필요 없음(WASM 모듈만)
 
 ## 목표
 남는 태블릿을 조종석 옆 보조 화면 겸 터치 조작판으로 쓴다.
@@ -52,7 +57,19 @@
 | `npm run dev:server` + `npm run dev:web` | 개발 모드 (웹 UI는 :5173, 자동 새로고침) |
 | `start-efb.bat --mock` / `--port=9000` | 배치 파일에 옵션 전달 |
 | `--navdb=경로` | Little Navmap DB 위치 지정 (기본: `%APPDATA%` 위치, 없으면 프로젝트 안 또는 옆의 `data/` 폴더) |
-| 주소 끝에 `#fcu` | 해당 탭으로 시작 (`#flight`, `#route`, `#prep`, `#checklist`). `#voice`는 음성 설정 패널을 연 채로 시작 |
+| `--simbridge=주소:포트` | FBW SimBridge 위치 (기본 `127.0.0.1:8380`, 환경 변수 `SIMBRIDGE`도 가능) |
+| 주소 끝에 `#fcu` | 해당 탭으로 시작 (`#flight`, `#route`, `#prep`, `#mcdu`, `#checklist`). `#voice`는 음성 설정 패널을 연 채로 시작 |
+
+### MCDU 탭 준비
+- **MobiFlight WASM 모듈**이 필요하다. Community 폴더에 `mobiflight-event-module`이 있으면 된다. MobiFlight Connector를 설치·업데이트할 때 같이 깔린다. 없으면 Connector의 Extras 메뉴에서 WASM 모듈을 설치한다. Connector 프로그램은 켜 둘 필요가 없고, 켜 둬도 충돌하지 않는다(채널을 따로 쓴다).
+- **FBW SimBridge**(선택): FlyByWire Installer → SimBridge에서 설치하고 켜 둔다. 켜져 있으면 FBW MCDU 화면이 태블릿에 보이고, 출발·항로·도착까지 화면을 읽으며 자동으로 넣는다. 없으면 INIT A, INIT B, PERF만 자동, 경로는 키패드로 넣는다.
+- 기본 A320은 MCDU 화면을 밖에서 읽을 수 없다. 경로는 월드맵에서 `.PLN`을 불러오고(PREP), MCDU 탭은 INIT(편명·CI·순항고도)과 PERF만 넣는다.
+
+| 상황 | 키 전달 | 화면 | 자동 입력 |
+|---|---|---|---|
+| FBW + SimBridge | SimBridge | 보임 | 6단계 전부 (화면을 보며 목록에서 줄을 찾는다) |
+| FBW, SimBridge 없음 | MobiFlight WASM | 없음 | INIT A, INIT B, PERF (줄 위치 고정, 시간 간격) |
+| 기본 A320 | MobiFlight WASM | 없음 | INIT A(FROM/TO 제외), PERF |
 
 ### 태블릿 설정 팁
 - 화면은 1440×960 기준으로 그리고, 기기 화면 크기에 맞춰 통째로 키우거나 줄인다. 비율이 다르면 남는 방향으로 레이아웃이 늘어난다 (2026-11-07, 1024×768·1280×800·1440×960·1920×1080 모의 확인). 따로 배율을 맞출 필요는 없다.
@@ -74,6 +91,10 @@ src/
   server/route/tracker.ts      위치 기준 다음 지점·남은 거리
   server/route/pln.ts          MSFS .PLN 생성·저장
   server/voice/                콜아웃 판단(callouts.ts), 설정 저장(settings.ts), 게임 PC 음성(pc-speaker.ts)
+  server/mcdu/service.ts       MCDU 자동 입력 단계와 실행 (화면 읽기 / 고정 위치), 키 전달 경로 선택
+  server/mcdu/simbridge.ts     FBW SimBridge 원격 MCDU 웹소켓 (화면 받기, 키 보내기)
+  server/mcdu/fake-fbw.ts      모의 모드(--mock=fbw)용 가짜 FBW MCDU (자동 입력 시험용)
+  server/sim/mobiflight.ts     MobiFlight WASM 모듈 client data (계산기 코드로 H 이벤트 실행)
   server/sim/simconnect-source.ts  SimConnect 연결, 비행 데이터 구독
   server/sim/mock-source.ts    모의 데이터
   web/                         태블릿용 웹 UI (Vite + 바닐라 TS)
@@ -82,7 +103,8 @@ src/
     checklist.ts, checklists.ts  CHECKLIST 탭과 체크리스트 내용 (A320 NORMAL / Cessna 172)
     route.ts                   ROUTE 탭
     prep.ts, setup.ts          PREP 탭과 기체별 입력 순서
-    voice.ts, speech.ts        음성 콜아웃 설정 패널, 브라우저 음성
+    mcdu.ts                    MCDU 탭 (자동 입력 단계, 터치 키패드, FBW 화면)
+    voice.ts                   음성 콜아웃 설정 패널
 ```
 
 ## 보안 (GitHub 공개 전 점검, 2026-11-07)
@@ -90,6 +112,7 @@ src/
 - 인증은 없다(집 LAN 전용으로 결정). 대신 다른 웹사이트가 브라우저를 통해 명령을 보내지 못하게 WebSocket과 경로 API에서 Origin을 확인한다.
 - 잘못된 주소(`/%E0` 등)로 서버가 죽던 문제를 고쳤다. WebSocket 메시지는 64KB로 제한한다.
 - 공유기 포트포워딩으로 외부에 열지 않는다.
+- MCDU (2026-12-18): 키 명령은 정해진 MCDU 키 이름만 받는다. 브리지는 MobiFlight WASM에 `(>H:A320_Neo_CDU_1_BTN_<키>)` 형식으로만 보낸다(임의 계산기 코드를 실행하지 않음). SimBridge 화면 글자는 HTML로 해석하지 않고 글자로만 그린다.
 
 ## 마일스톤 진행
 - [x] M1 브리지 서버 + 실시간 비행 데이터 (FLIGHT 탭, 상태바): 기본 A320 실기 확인 (2026-11-07). 태블릿 LAN 접속은 공유기 설정 후 확인
@@ -99,6 +122,7 @@ src/
 - [~] M6 PREP 탭: 무게·연료(SimBrief), V속도(SimBrief TLR 또는 A320 근사), 기체별 입력 순서(FBW 8단계 / 기본 A320 9단계 / Cessna 5단계), MSFS .PLN 자동 저장(`문서\Tablet EFB`). 추가 시안 승인 (2026-11-07, 수정 요청 없음). 모의 OFP로 검증, 실기 테스트 대기 (TESTING.md 13장)
 - [~] 음성 콜아웃(04 프로젝트): 상태바 VOICE 버튼과 설정 패널, 콜아웃 9개(기체별 켜고 끄기), 게임 PC 출력(2026-11-07 태블릿 출력 제거, 게임 PC 고정), CHECKLIST 음성 진행과 조이스틱 버튼. 모의 비행으로 검증 (2026-11-07), 실기 테스트 대기 (TESTING.md 14장)
 - [~] v2 화면: FCU·FLIGHT를 FLY 하나로 통합, MAP 탭 추가 (서버 `/api/map/nav`: 화면 범위의 공항·VOR·NDB). 시안 v2 승인 (2026-11-07). 모의 데이터로 검증, 실기 테스트 대기 (TESTING.md 15·16장)
+- [~] MCDU 탭: 시안 승인 (2026-12-18). 자동 입력 6단계(INIT A / 출발 / 항로 / 도착 / INIT B / PERF) + 터치 키패드. FBW 페이지 배치와 SimBridge 메시지 형식은 FBW·SimBridge 소스로 확인. 모의 FBW MCDU로 6단계 전체, 오류 후 계속, 화면 없는 경우(기본 A320 / SimBridge 없는 FBW) 키 순서 검증 (2026-12-18). 실기 테스트 대기 (TESTING.md 17장)
 - [~] M5 ROUTE: FS2020 항법 데이터(Little Navmap DB)로 경로 계산, SimBrief는 연료·CI·대체 공항만, 위치 기준 진행 표시, FLIGHT 탭 NEXT WPT/DESTINATION: 모의 데이터로 검증 (2026-11-07), 실기 테스트 대기 (TESTING.md 12장)
 
 ## 라이선스

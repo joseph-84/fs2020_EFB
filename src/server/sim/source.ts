@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import type { AircraftInfo, AutopilotState, Command, FlightData } from '../../shared/protocol.js';
 import type { AircraftAdapter, EventCall } from '../adapters/adapter.js';
 import { createAdapter } from '../adapters/index.js';
+import type { WasmState } from './mobiflight.js';
 
 export interface SimSourceEvents {
   connection: [connected: boolean];
@@ -9,6 +10,7 @@ export interface SimSourceEvents {
   flight: [data: FlightData];
   autopilot: [state: AutopilotState | null];
   joystick: [device: number, button: number];
+  wasm: [state: WasmState];
 }
 
 // 시뮬레이터 데이터 공급원 공통 동작 (SimConnect 실연결 / 모의 데이터).
@@ -20,6 +22,10 @@ export abstract class SimSource extends EventEmitter<SimSourceEvents> {
   protected abstract sendEvent(event: string, value: number): void;
   // 어댑터가 필요로 하는 SimVar 구독을 (재)설정한다. null이면 구독 해제
   protected abstract subscribeAutopilot(adapter: AircraftAdapter | null): void;
+
+  // MobiFlight WASM 모듈 상태와 계산기 코드 실행 (MCDU 키 입력에 쓴다)
+  wasm: WasmState = 'offline';
+  abstract execCalculator(code: string): boolean;
 
   protected adapter: AircraftAdapter | null = null;
   protected flight: FlightData | null = null;

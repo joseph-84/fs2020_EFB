@@ -12,6 +12,7 @@ import {
 import { classifyAircraft } from '../aircraft.js';
 import type { AircraftAdapter, VarDef } from '../adapters/adapter.js';
 import type { FlightData } from '../../shared/protocol.js';
+import { MobiFlightWasm } from './mobiflight.js';
 import { SimSource } from './source.js';
 
 const APP_NAME = 'Tablet EFB Bridge';
@@ -60,6 +61,7 @@ export class SimConnectSource extends SimSource {
   private apVars: VarDef[] = [];
   private eventIds = new Map<string, number>();
   private nextEventId = 1;
+  private mf: MobiFlightWasm | null = null;
 
   start(): void {
     this.stopped = false;
@@ -81,6 +83,9 @@ export class SimConnectSource extends SimSource {
       this.eventIds.clear();
       this.setup(handle);
       this.emit('connection', true);
+      this.mf = new MobiFlightWasm(handle, (s) => { this.wasm = s; this.emit('wasm', s); });
+      this.wasm = this.mf.state;
+      this.emit('wasm', this.wasm);
     } catch (err) {
       console.log(`[simconnect] 연결 실패, ${RETRY_MS / 1000}초 후 재시도: ${(err as Error).message}`);
       this.scheduleRetry();
@@ -96,6 +101,10 @@ export class SimConnectSource extends SimSource {
     if (!this.handle) return;
     console.log(`[simconnect] 연결 끊김 (${reason})`);
     this.handle = null;
+    this.mf?.dispose();
+    this.mf = null;
+    this.wasm = 'offline';
+    this.emit('wasm', 'offline');
     this.resetAircraft();
     this.emit('connection', false);
     this.scheduleRetry();
@@ -128,6 +137,10 @@ export class SimConnectSource extends SimSource {
     }
     handle.transmitClientEvent(SimConnectConstants.OBJECT_ID_USER, id, value,
       NotificationPriority.HIGHEST, EventFlag.EVENT_FLAG_GROUPID_IS_PRIORITY);
+  }
+
+  execCalculator(code: string): boolean {
+    return this.mf?.exec(code) ?? false;
   }
 
   private setupJoystick(handle: SimConnectConnection): void {

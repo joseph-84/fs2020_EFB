@@ -64,7 +64,11 @@ export type Command =
   | { name: 'simrate'; dir: 1 | -1 }
   | { name: 'voice.set'; settings: Partial<VoiceSettings> }
   | { name: 'voice.learn'; on: boolean }   // 다음에 누르는 조이스틱 버튼을 체크리스트 버튼으로
-  | { name: 'voice.say'; text: string };   // 게임 PC 스피커로 말하기 (미리 듣기, 체크리스트 읽기)
+  | { name: 'voice.say'; text: string }    // 게임 PC 스피커로 말하기 (미리 듣기, 체크리스트 읽기)
+  | { name: 'mcdu.key'; key: string }      // 터치 MCDU 키 하나 (MCDU_KEYS)
+  | { name: 'mcdu.run'; action: 'all' | 'step' | 'stop' | 'continue' | 'retry'; step?: number }
+  | { name: 'mcdu.select'; step: number }
+  | { name: 'mcdu.pauseEach'; on: boolean };
 
 // --- 음성 콜아웃 (04) ---
 
@@ -169,6 +173,89 @@ export interface RouteInfo {
   navdata: { airac: string | null; loadedAt: string | null; path: string } | null;
 }
 
+// --- MCDU (자동 입력 + 터치 키패드) ---
+
+// 시뮬레이터 MCDU 키 이름 (H:A320_Neo_CDU_1_BTN_<키>). L1~L6 / R1~R6은 화면 양옆 줄 선택 키
+export const MCDU_KEYS = [
+  'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6',
+  'DIR', 'PROG', 'PERF', 'INIT', 'DATA', 'FPLN', 'RAD', 'FUEL', 'SEC', 'ATC', 'MENU', 'AIRPORT',
+  'PREVPAGE', 'NEXTPAGE', 'UP', 'DOWN', 'BRT', 'DIM',
+  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.split(''),
+  'DOT', 'PLUSMINUS', 'SP', 'DIV', 'OVFY', 'CLR'
+] as const;
+
+// FBW MCDU 화면 (SimBridge가 보내는 그대로). 글자 안에 {cyan}…{end} 같은 표시가 들어 있다
+export interface McduScreen {
+  title: string;
+  page: string;
+  lines: string[][];      // 12줄: [라벨1, 줄1, 라벨2, 줄2, …], 각 줄은 [왼쪽, 오른쪽, 가운데]
+  scratchpad: string;
+  arrows: boolean[];      // [위, 아래, 왼쪽, 오른쪽]
+}
+
+export type McduStepState = 'wait' | 'live' | 'done' | 'skip' | 'manual' | 'error';
+
+export interface McduStep {
+  id: string;
+  title: string;
+  page: string;           // MCDU 어디서 넣는지
+  values: string;         // 넣을 값 요약
+  state: McduStepState;
+  note: string | null;    // 수동·건너뜀 이유, 오류 내용
+}
+
+export interface McduState {
+  supported: boolean;                       // 에어버스 기체일 때만
+  keys: 'simbridge' | 'mobiflight' | null;  // 키를 보내는 경로 (null = 보낼 수 없음)
+  wasm: 'ok' | 'missing' | 'checking' | 'offline';  // MobiFlight WASM 모듈
+  simbridge: boolean;                       // SimBridge로 FBW MCDU 화면을 받는 중
+  screen: McduScreen | null;
+  steps: McduStep[];
+  selected: number;                         // 선택한 단계 (이 단계만 / 여기부터)
+  running: boolean;
+  waiting: boolean;                         // 단계를 마치고 확인 대기, 또는 오류로 멈춤
+  pauseEach: boolean;
+  activity: string | null;                  // 지금 하는 일 ("R1 ← RKSS/RKPC")
+  progress: number;                         // 현재 단계 진행률 0~1
+  message: string | null;                   // 안내 또는 오류
+}
+
+export interface McduMessage {
+  type: 'mcdu';
+  data: McduState;
+}
+
+// FBW 화면 표시({cyan}, {small}, {sp} …)를 색·크기 조각으로 나눈다
+export type McduColor = 'white' | 'cyan' | 'green' | 'amber' | 'magenta' | 'yellow' | 'red' | 'inop';
+export interface McduSpan { text: string; color: McduColor; small: boolean }
+
+const MCDU_COLORS = new Set(['white', 'cyan', 'green', 'amber', 'magenta', 'yellow', 'red', 'inop']);
+
+export function mcduSpans(cell: string | undefined): McduSpan[] {
+  const out: McduSpan[] = [];
+  const stack: Array<{ color?: McduColor; small?: boolean }> = [];
+  const cur = () => {
+    let color: McduColor = 'white', small = false;
+    for (const s of stack) { if (s.color) color = s.color; if (s.small !== undefined) small = s.small; }
+    return { color, small };
+  };
+  for (const part of (cell ?? '').split(/(\{[a-z]+\})/)) {
+    const tag = /^\{([a-z]+)\}$/.exec(part)?.[1];
+    if (tag === undefined) {
+      if (part) out.push({ text: part.replace(/\u00a0/g, ' '), ...cur() });
+    } else if (tag === 'end') stack.pop();
+    else if (tag === 'sp') out.push({ text: ' ', ...cur() });
+    else if (tag === 'small' || tag === 'big') stack.push({ small: tag === 'small' });
+    else if (MCDU_COLORS.has(tag)) stack.push({ color: tag as McduColor });
+    else if (tag === 'left' || tag === 'right') stack.push({});
+    else out.push({ text: part, ...cur() });
+  }
+  return out;
+}
+
+// 표시를 뺀 글자만
+export const mcduText = (cell: string | undefined) => mcduSpans(cell).map((s) => s.text).join('');
+
 // --- 메시지 ---
 
 export interface StatusMessage {
@@ -210,7 +297,7 @@ export interface ChecklistNextMessage {
   type: 'checklist.next';
 }
 
-export type ServerMessage = StatusMessage | FlightMessage | AutopilotMessage | RouteMessage | VoiceMessage | ChecklistNextMessage;
+export type ServerMessage = StatusMessage | FlightMessage | AutopilotMessage | RouteMessage | VoiceMessage | ChecklistNextMessage | McduMessage;
 
 // HTTP: POST /api/route 요청 본문. simbrief(사용자명/ID) 또는 dep+arr 중 하나
 export interface RouteRequest {

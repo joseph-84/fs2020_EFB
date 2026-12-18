@@ -20,7 +20,8 @@ import {
   type StatusMessage,
   type VoiceMessage,
   type VoiceSettings,
-  CALLOUTS
+  CALLOUTS,
+  MCDU_KEYS
 } from '../shared/protocol.js';
 import { MockSource, type MockAircraft } from './sim/mock-source.js';
 import { SimConnectSource } from './sim/simconnect-source.js';
@@ -33,6 +34,9 @@ import { savePln } from './route/pln.js';
 import { CalloutEngine } from './voice/callouts.js';
 import { PcSpeaker } from './voice/pc-speaker.js';
 import { DEFAULT_VOICE, familyOf, isOn, loadVoice, mergeVoice, saveVoice } from './voice/settings.js';
+import { FakeFbwMcdu } from './mcdu/fake-fbw.js';
+import { McduService } from './mcdu/service.js';
+import { SimBridgeClient, type McduLink } from './mcdu/simbridge.js';
 
 const args = process.argv.slice(2);
 // --mock 또는 --mock=a320|fbw|cessna|c152
@@ -41,6 +45,8 @@ const useMock = mockArg !== undefined;
 const mockAircraft = (mockArg?.split('=')[1] ?? 'a320') as MockAircraft;
 const portArg = args.find((a) => a.startsWith('--port='));
 const navdbArg = args.find((a) => a.startsWith('--navdb='))?.slice('--navdb='.length);
+// FBW SimBridge (원격 MCDU). 보통 같은 PC에서 8380 포트로 돈다. --simbridge=주소:포트 로 바꿀 수 있다
+const simbridgeAddr = args.find((a) => a.startsWith('--simbridge='))?.slice('--simbridge='.length) ?? process.env.SIMBRIDGE ?? '127.0.0.1:8380';
 const port = portArg ? Number(portArg.split('=')[1]) : Number(process.env.PORT ?? DEFAULT_PORT);
 const BROADCAST_MS = 100; // UI 갱신 최대 10Hz (저사양 태블릿 부하 고려)
 
@@ -77,6 +83,20 @@ let learning = false;
 const callouts = new CalloutEngine();
 const pc = new PcSpeaker();
 
+// --- MCDU ---
+// 모의 모드(fbw)에서는 가짜 FBW MCDU를 붙인다. 실제로는 SimBridge에 접속을 시도한다 (없으면 키패드만)
+let mcduLink: McduLink | null = null;
+if (useMock && mockAircraft === 'fbw') {
+  const fake = new FakeFbwMcdu(() => plan);
+  mcduLink = fake;
+  (source as MockSource).onHEvent = (name) => fake.press(name.replace(/^A320_Neo_CDU_1_BTN_/, ''));
+} else if (!useMock) {
+  mcduLink = new SimBridgeClient(`ws://${simbridgeAddr}/interfaces/v1/mcdu`);
+}
+const mcdu = new McduService(source, mcduLink);
+let mcduDirty = false;
+mcdu.on('change', () => { mcduDirty = true; });
+
 const voiceMessage = (): VoiceMessage => ({ type: 'voice', settings: voice, learning, family: familyOf(aircraft?.kind), pcAvailable: pc.available });
 
 function setVoice(next: VoiceSettings): void {
@@ -105,6 +125,7 @@ function setPlan(p: RoutePlan | null): void {
   plan = p;
   progress = null;
   tracker.setPlan(p);
+  mcdu.setPlan(p);
   broadcast({ type: 'route', data: routeInfo() });
   writeFile(planFile, JSON.stringify(p)).catch((e: Error) => console.warn('[route] 경로 저장 실패:', e.message));
 }
@@ -230,9 +251,11 @@ wss.on('connection', (ws, req) => {
   send(ws, { type: 'route', data: routeInfo() });
   send(ws, voiceMessage());
   send(ws, { type: 'autopilot', data: latestAp });
+  send(ws, { type: 'mcdu', data: mcdu.state() });
   ws.on('message', (raw) => {
     const cmd = parseCommand(raw.toString());
     if (cmd && cmd.name.startsWith('voice.')) handleVoice(cmd as Extract<Command, { name: `voice.${string}` }>);
+    else if (cmd && cmd.name.startsWith('mcdu.')) mcdu.handle(cmd as Extract<Command, { name: `mcdu.${string}` }>);
     else if (cmd) source.execute(cmd);
     else console.warn('[ws] 잘못된 메시지 무시:', raw.toString().slice(0, 200));
   });
@@ -265,6 +288,14 @@ function parseCommand(text: string): Command | null {
       return typeof c.on === 'boolean' ? c : null;
     case 'voice.say':
       return typeof c.text === 'string' && c.text.length <= 200 ? c : null;
+    case 'mcdu.key':
+      return typeof c.key === 'string' && (MCDU_KEYS as readonly string[]).includes(c.key) ? c : null;
+    case 'mcdu.run':
+      return ['all', 'step', 'stop', 'continue', 'retry'].includes(c.action) && (c.step === undefined || Number.isInteger(c.step)) ? c : null;
+    case 'mcdu.select':
+      return Number.isInteger(c.step) ? c : null;
+    case 'mcdu.pauseEach':
+      return typeof c.on === 'boolean' ? c : null;
     default:
       return null;
   }
@@ -279,6 +310,7 @@ source.on('connection', (connected) => {
     latestAp = null;
     phase.reset();
     callouts.reset();
+    mcdu.setAircraft(null);
     broadcast({ type: 'autopilot', data: null });
   }
   broadcast(statusMessage());
@@ -289,6 +321,7 @@ source.on('aircraft', (info, unavailable) => {
     callouts.reset();
   }
   aircraft = info;
+  mcdu.setAircraft(info.kind);
   broadcast(voiceMessage());
   apUnavailable = unavailable;
   broadcast(statusMessage());
@@ -329,6 +362,10 @@ setInterval(() => {
     broadcast({ type: 'autopilot', data: latestAp });
     apDirty = false;
   }
+  if (mcduDirty) {
+    broadcast({ type: 'mcdu', data: mcdu.state() });
+    mcduDirty = false;
+  }
 }, BROADCAST_MS);
 
 server.listen(port, () => {
@@ -363,6 +400,7 @@ async function loadRouteData(): Promise<void> {
     if (saved?.fixes && saved.prep) {
       plan = saved;
       tracker.setPlan(saved);
+      mcdu.setPlan(saved);
       console.log(`[route] 저장된 경로 불러옴: ${saved.dep.icao} → ${saved.arr.icao}`);
     }
   } catch { /* 저장된 경로 없음 */ }
@@ -371,6 +409,7 @@ async function loadRouteData(): Promise<void> {
 
 function shutdown(): void {
   source.stop();
+  mcduLink?.stop();
   pc.stop();
   server.close();
   process.exit(0);

@@ -10,6 +10,7 @@ import {
 import { ChecklistView, PHASE_LABEL } from './checklist';
 import { FcuView } from './fcu';
 import { MapView } from './map';
+import { McduView } from './mcdu';
 import { PrepView } from './prep';
 import { etaSec, fmtEte, RouteView } from './route';
 import { VoiceView } from './voice';
@@ -43,6 +44,7 @@ const checklist = new ChecklistView($('checklist-view'));
 const route = new RouteView($('route-view'));
 const prep = new PrepView($('prep-view'));
 const map = new MapView($('map-view'));
+const mcdu = new McduView($('mcdu-view'), send);
 const voice = new VoiceView($('voice-btn'), $('voice-panel'), send);
 // 주소 끝 #voice: 음성 설정 패널을 연 채로 시작
 if (location.hash === '#voice') voice.openPanel();
@@ -52,7 +54,7 @@ $('simrate-down').addEventListener('click', () => send({ name: 'simrate', dir: -
 $('simrate-up').addEventListener('click', () => send({ name: 'simrate', dir: 1 }));
 
 // --- 탭 전환 ---
-type Tab = 'fly' | 'map' | 'route' | 'prep' | 'checklist';
+type Tab = 'fly' | 'map' | 'route' | 'prep' | 'mcdu' | 'checklist';
 const TAB_KEY = 'efb.tab';
 
 function showTab(tab: Tab): void {
@@ -70,7 +72,7 @@ $('tabbar').addEventListener('click', (e) => {
   if (btn?.dataset.tab) showTab(btn.dataset.tab as Tab);
 });
 
-const TABS: Tab[] = ['fly', 'map', 'route', 'prep', 'checklist'];
+const TABS: Tab[] = ['fly', 'map', 'route', 'prep', 'mcdu', 'checklist'];
 // v1의 FCU / FLIGHT 탭은 FLY 하나로 합쳐졌다 (저장된 탭, #fcu 주소 호환)
 const toTab = (t: string | null): Tab | null => (t === 'fcu' || t === 'flight' ? 'fly' : TABS.includes(t as Tab) ? (t as Tab) : null);
 let initialTab: Tab = 'fly';
@@ -246,9 +248,11 @@ function connect(): void {
       route.setInfo(msg.data);
       map.setPlan(msg.data.plan);
       prep.setPlan(msg.data.plan);
+      mcdu.setPlan(msg.data.plan);
       renderRouteSide(lastFlight, null);
     }
     else if (msg.type === 'autopilot') fcu.update(msg.data);
+    else if (msg.type === 'mcdu') mcdu.update(msg.data);
   };
   ws.onclose = () => {
     renderConnection('down', '브리지 서버 연결 끊김');

@@ -11,7 +11,7 @@ import { ChecklistView, PHASE_LABEL } from './checklist';
 import { FcuView } from './fcu';
 import { MapView } from './map';
 import { McduView } from './mcdu';
-import { PrepView } from './prep';
+import { PrepCards } from './prep';
 import { etaSec, fmtEte, RouteView } from './route';
 import { VoiceView } from './voice';
 
@@ -42,7 +42,13 @@ function send(command: Command): void {
 const fcu = new FcuView($('fcu-view'), send);
 const checklist = new ChecklistView($('checklist-view'));
 const route = new RouteView($('route-view'));
-const prep = new PrepView($('prep-view'));
+// 연료·무게, MCDU 상태, V속도 카드는 체크리스트 단계 위에 나온다 (PREP 탭은 체크리스트 v3에서 없앰)
+const prep = new PrepCards(() => {
+  const { text, vals } = prep.planInfo();
+  checklist.setPlan(text, vals);
+  checklist.refresh();
+}, () => showTab('mcdu'));
+checklist.setCards((kind) => prep.card(kind));
 const map = new MapView($('map-view'));
 const mcdu = new McduView($('mcdu-view'), send);
 const voice = new VoiceView($('voice-btn'), $('voice-panel'), send);
@@ -54,7 +60,7 @@ $('simrate-down').addEventListener('click', () => send({ name: 'simrate', dir: -
 $('simrate-up').addEventListener('click', () => send({ name: 'simrate', dir: 1 }));
 
 // --- 탭 전환 ---
-type Tab = 'fly' | 'map' | 'route' | 'prep' | 'mcdu' | 'checklist';
+type Tab = 'fly' | 'map' | 'route' | 'mcdu' | 'checklist';
 const TAB_KEY = 'efb.tab';
 
 function showTab(tab: Tab): void {
@@ -72,9 +78,10 @@ $('tabbar').addEventListener('click', (e) => {
   if (btn?.dataset.tab) showTab(btn.dataset.tab as Tab);
 });
 
-const TABS: Tab[] = ['fly', 'map', 'route', 'prep', 'mcdu', 'checklist'];
+const TABS: Tab[] = ['fly', 'map', 'route', 'mcdu', 'checklist'];
 // v1의 FCU / FLIGHT 탭은 FLY 하나로 합쳐졌다 (저장된 탭, #fcu 주소 호환)
-const toTab = (t: string | null): Tab | null => (t === 'fcu' || t === 'flight' ? 'fly' : TABS.includes(t as Tab) ? (t as Tab) : null);
+// PREP 탭은 체크리스트로 합쳐졌다
+const toTab = (t: string | null): Tab | null => (t === 'fcu' || t === 'flight' ? 'fly' : t === 'prep' ? 'checklist' : TABS.includes(t as Tab) ? (t as Tab) : null);
 let initialTab: Tab = 'fly';
 try { initialTab = toTab(localStorage.getItem(TAB_KEY)) ?? 'fly'; } catch { /* 무시 */ }
 // 주소 끝에 #map 처럼 붙이면 해당 탭으로 시작
@@ -238,6 +245,7 @@ function connect(): void {
       route.update(msg.data, msg.progress);
       map.setProgress(msg.progress);
       renderRouteSide(msg.data, msg.progress);
+      checklist.setFlight(msg.data.ias, msg.data.onGround);
     } else if (msg.type === 'voice') {
       voice.update(msg);
       checklist.setVoice(msg.settings.enabled ? (text) => voice.say(text) : null);
@@ -254,9 +262,10 @@ function connect(): void {
     else if (msg.type === 'autopilot') fcu.update(msg.data);
     else if (msg.type === 'mcdu') {
       mcdu.update(msg.data);
-      // MCDU 자동 입력 단계가 모두 끝나면(건너뜀 포함) 체크리스트의 MCDU 줄을 자동 체크
+      // MCDU 자동 입력 단계가 끝나면(건너뜀 포함) 체크리스트 FMS PREP 줄을 자동 체크
       const steps = msg.data.steps;
-      checklist.setMcduDone(steps.length ? steps.every((st) => st.state === 'done' || st.state === 'skip') : null);
+      prep.setMcdu(steps);
+      checklist.setMcdu(steps.length ? Object.fromEntries(steps.map((st) => [st.id, st.state])) : null);
     } else if (msg.type === 'switches') {
       checklist.setSwitches(msg.data);
       prep.setSimLoad(msg.load);

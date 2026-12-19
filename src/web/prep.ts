@@ -1,9 +1,8 @@
-import type { AircraftKind, FlightPhase, PrepInfo, RoutePlan, SwitchValues } from '../shared/protocol';
+import type { AircraftKind, FlightPhase, McduStep, PrepInfo, RoutePlan } from '../shared/protocol';
 import { A320, DEFAULT_FUEL_INPUTS, effectivePrep, type FuelInputs, type SimLoad } from '../shared/fuel';
-import { setupSteps, tons, type SetupStep } from './setup';
+import { tons } from './setup';
+import type { CardKind, LiveValues, PlanText } from './checklists';
 
-const STORE_KEY = 'efb.prep';
-const SIMBRIEF_KEY = 'efb.simbrief';
 const FUEL_KEY = 'efb.fuelplan';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -18,23 +17,106 @@ const int = (v: number | null | undefined) => (v === null || v === undefined ? '
 const kg = (v: number | null | undefined) => (v === null || v === undefined ? '—' : Math.round(v).toLocaleString('en-US'));
 const t1 = (v: number) => `${(v / 1000).toFixed(1)} t`;
 
-// PREP 탭: 무게·연료, 이륙·착륙 속도, 기체별 입력 순서. 체크 상태는 경로(불러온 시각)별로 기기에 저장한다
-export class PrepView {
+// 체크리스트 카드: 연료·무게(FUEL & LOAD), MCDU 입력 상태(FMS PREP), V속도(TAKEOFF).
+// 예전 PREP 탭 내용을 체크리스트 단계 위로 옮겼다 (체크리스트 v3 시안 2026-12-19)
+export class PrepCards {
   private plan: RoutePlan | null = null;
   private kind: AircraftKind | undefined;
   private label = '';
-  private step = 0;
-  private checked: Record<number, boolean[]> = {};
+  private mcduSteps: McduStep[] = [];
   private inputs: FuelInputs = { ...DEFAULT_FUEL_INPUTS };
   private sim: SimLoad | null = null;
   private phase: FlightPhase | null = null;
 
-  constructor(private readonly root: HTMLElement) {
+  // 값이 바뀌면 체크리스트를 다시 그린다 (main.ts가 연결)
+  constructor(private readonly onChange: () => void, private readonly openMcdu: () => void) {
     try {
       const saved = JSON.parse(localStorage.getItem(FUEL_KEY) ?? 'null') as Partial<FuelInputs> | null;
       if (saved) this.inputs = { ...this.inputs, ...saved };
     } catch { /* 무시 */ }
-    this.render();
+  }
+
+  private render(): void {
+    this.onChange();
+  }
+
+  setMcdu(steps: McduStep[]): void {
+    this.mcduSteps = steps;
+  }
+
+  // 체크리스트 카드
+  card(kind: CardKind): HTMLElement | null {
+    const raw = this.plan;
+    const p = raw ? { ...raw, prep: this.prep(raw) } : null;
+    const box = el('div', `cl-card cl-card--${kind}`);
+    if (kind === 'speeds') {
+      box.append(this.speedPanel(p));
+    } else if (kind === 'mcdu') {
+      box.append(this.mcduPanel(p));
+    } else {
+      if (!p || this.ga()) box.append(this.weightPanel(p), this.fuelPanel(p));
+      else if (p.prep.weightSrc === 'simbrief') box.append(this.fuelPanel(p), this.simPanel(p));
+      else box.append(this.fuelPlanPanel(p), this.simPanel(p));
+    }
+    return box;
+  }
+
+  // 체크리스트 줄에 넣는 계획 값과 자동 체크용 숫자
+  planInfo(): { text: PlanText; vals: Pick<LiveValues, 'fuelOk' | 'towOk' | 'v1' | 'vr'> } {
+    const raw = this.plan;
+    if (!raw) return { text: {}, vals: {} };
+    const pr = this.prep(raw);
+    const n = (v: number | null | undefined, unit = '') => (v === null || v === undefined ? undefined : `${Math.round(v).toLocaleString('en-US')}${unit}`);
+    const block = pr.fuel?.block ?? null;
+    const w = pr.weights;
+    const pax = w?.pax ?? this.inputs.pax, cargo = w?.cargo ?? this.inputs.cargo;
+    const zfw = pr.sim?.zfw ?? w?.zfw ?? null;
+    const t = pr.takeoff;
+    const text: PlanText = {
+      block: n(block, ' kg'),
+      load: `${pax}명 · ${Math.round(cargo).toLocaleString('en-US')} kg`,
+      v1: n(t?.v1), vr: n(t?.vr), v2: n(t?.v2),
+      toFlaps: t?.flaps ?? undefined, flex: n(t?.flex),
+      thrRed: n(pr.dep.thrRed, ' ft'),
+      depQnh: n(pr.dep.qnh), arrQnh: n(pr.arr.qnh),
+      mda: n(pr.arr.minimum, ' ft'),
+      transAlt: n(pr.dep.transAlt, ' ft'),
+      pln: raw.plnPath ?? undefined,
+      fcuAlt: n(pr.sidTopAlt, ' ft'),
+      appr: raw.appr?.label ?? undefined,
+      ils: raw.appr?.ils ? `${raw.appr.ils}${raw.appr.ilsFreq ? ` ${raw.appr.ilsFreq}` : ''}` : undefined,
+      ldgAbrk: pr.arr.rwyLength ? (pr.arr.rwyLength >= 9800 ? 'LO' : 'MED') : 'LO 또는 MED',
+      initb: zfw && block ? `ZFW ${(zfw / 1000).toFixed(1)} · BLOCK ${(block / 1000).toFixed(1)}` : undefined
+    };
+    const s = pr.sim;
+    const maxTow = w?.maxTow ?? A320.mtow;
+    const vals = {
+      fuelOk: s && block ? (Math.abs(s.fuel - block) <= 100 ? 1 : 0) : undefined,
+      towOk: s ? (s.tow <= maxTow ? 1 : 0) : undefined,
+      v1: t?.v1 ?? undefined, vr: t?.vr ?? undefined
+    };
+    return { text, vals };
+  }
+
+  // MCDU 탭 자동 입력 상태 (FMS PREP 카드)
+  private mcduPanel(p: RoutePlan | null): HTMLElement {
+    const panel = el('div', 'panel prep-panel cl-mcdu');
+    const head = el('div', 'cl-mcdu__text');
+    head.append(el('span', 'prep-head__note', 'MCDU 탭 자동 입력 · ROUTE와 연료 값으로'));
+    const steps = el('span', 'cl-mcdu__steps');
+    if (!p) steps.append(el('span', 'prep-empty', 'ROUTE 탭에서 경로를 불러오면 입력할 값이 준비돼요.'));
+    for (const st of this.mcduSteps) {
+      const c = el('span', 'cl-mcdu__step', `${st.title} ${st.state === 'done' ? '✓' : st.state === 'skip' ? '–' : st.state === 'error' ? '!' : '…'}`);
+      c.dataset.state = st.state;
+      steps.append(c);
+    }
+    const t = p?.prep.takeoff;
+    head.append(steps);
+    if (t) head.append(el('span', 'mono cl-mcdu__perf', `V1 ${dash(t.v1)} · VR ${dash(t.vr)} · V2 ${dash(t.v2)} · FLAPS ${t.flaps ?? '—'} · FLEX ${dash(t.flex)}`));
+    const go = el('button', 'cl-btn cl-mcdu__go', 'MCDU 탭에서 입력 →');
+    go.addEventListener('click', () => this.openMcdu());
+    panel.append(head, go);
+    return panel;
   }
 
   // 시뮬레이터 무게·연료 (서버가 이륙 전까지 갱신하고 이후에는 유지한 값)
@@ -52,64 +134,21 @@ export class PrepView {
   }
 
   setPlan(plan: RoutePlan | null): void {
-    const changed = plan?.loadedAt !== this.plan?.loadedAt;
     this.plan = plan;
-    if (changed) {
-      this.step = 0;
-      this.load();
-    }
     this.render();
   }
 
   setAircraft(kind: AircraftKind | undefined, label: string): void {
     if (kind === this.kind && label === this.label) return;
-    if (kind !== this.kind) this.step = 0;
     this.kind = kind;
     this.label = label;
     this.render();
   }
 
-  // 강하가 시작되면 도착 준비 단계로 넘어간다
   setPhase(phase: FlightPhase): void {
+    if (phase === this.phase) return;
     this.phase = phase;
-    if (!this.plan || (phase !== 'descent' && phase !== 'approach')) return;
-    const steps = this.steps();
-    const idx = steps.findIndex((s) => s.arrival);
-    if (idx >= 0 && idx !== this.step) {
-      this.step = idx;
-      this.render();
-    }
-  }
-
-  private steps(): SetupStep[] {
-    if (!this.plan) return [];
-    let user = '';
-    try { user = localStorage.getItem(SIMBRIEF_KEY) ?? ''; } catch { /* 무시 */ }
-    return setupSteps({ ...this.plan, prep: this.prep(this.plan) }, this.kind, user).steps;
-  }
-
-  private load(): void {
-    this.checked = {};
-    try {
-      const saved = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') as { id: string; checked: Record<number, boolean[]> } | null;
-      if (saved && saved.id === this.plan?.loadedAt) this.checked = saved.checked;
-    } catch { /* 저장 불가 환경 무시 */ }
-  }
-
-  private save(): void {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify({ id: this.plan?.loadedAt, checked: this.checked })); } catch { /* 무시 */ }
-  }
-
-  private render(): void {
-    const raw = this.plan;
-    const p = raw ? { ...raw, prep: this.prep(raw) } : null;
-    const left = el('div', 'prep-left');
-    const right = el('div', 'prep-right');
-    if (!p || this.ga()) left.append(this.weightPanel(p), this.fuelPanel(p));
-    else if (p.prep.weightSrc === 'simbrief') left.append(this.fuelPanel(p), this.simPanel(p));
-    else left.append(this.fuelPlanPanel(p), this.simPanel(p));
-    right.append(this.speedPanel(p), this.setupPanel(p));
-    this.root.replaceChildren(left, right);
+    this.render();
   }
 
   private panelHead(title: string, note: string): HTMLElement {
@@ -216,7 +255,7 @@ export class PrepView {
     }
     const block = el('div', 'fp-block');
     const bl = el('span', 'fp-block__text');
-    bl.append(el('span', 'fp-block__label', 'BLOCK'), el('span', 'fp-block__hint', '월드맵 → 무게 및 균형에 넣을 연료'));
+    bl.append(el('span', 'fp-block__label', 'BLOCK'), el('span', 'fp-block__hint', this.kind === 'fbw-a32nx' ? 'flyPad → Fuel에 넣을 연료' : '툴바 → 무게 및 균형에 넣을 연료'));
     block.append(bl, el('span', 'mono fp-block__value', `${kg(est.block)} kg`));
     const planZfw = A320.oew + this.inputs.pax * A320.paxKg + this.inputs.cargo;
     panel.append(grid, parts, block,
@@ -231,7 +270,7 @@ export class PrepView {
     panel.append(this.panelHead('IN SIM', frozen ? '시뮬레이터 실제값 · 이륙 전 값' : '시뮬레이터 실제값 · 1초마다'));
     const s = this.sim;
     if (!s) {
-      panel.append(this.empty('시뮬레이터에 연결되면 월드맵에서 넣은 무게와 연료를 읽어 와요.'));
+      panel.append(this.empty('시뮬레이터에 연결되면 넣은 무게와 연료를 읽어 와요.'));
       return panel;
     }
     const plannedBlock = p.prep.fuel?.block ?? null;
@@ -298,65 +337,6 @@ export class PrepView {
         [['VLS', dash(l?.vls), false], ['VAPP', dash(l?.vapp), true], ['CONF', l?.conf ?? '—', false]],
         p ? `QNH ${dash(arr?.qnh)} · ${arr?.wind ?? '—'} · MDA ${arr?.minimum ?? '—'}` : '')
     );
-    return panel;
-  }
-
-  private setupPanel(p: RoutePlan | null): HTMLElement {
-    const panel = el('div', 'panel prep-setup');
-    if (!p) {
-      panel.append(this.panelHead('입력 순서', ''), this.empty('ROUTE 탭에서 SimBrief OFP를 불러오거나 출발·도착을 계산하면 기체별 입력 순서가 표시됩니다.'));
-      return panel;
-    }
-    let user = '';
-    try { user = localStorage.getItem(SIMBRIEF_KEY) ?? ''; } catch { /* 무시 */ }
-    const { title, steps } = setupSteps(p, this.kind, user); // p는 render()에서 채운 PREP
-    this.step = Math.min(this.step, steps.length - 1);
-    const checkedOf = (i: number) => steps[i].items.map((_, j) => this.checked[i]?.[j] === true);
-    const total = steps.reduce((a, s) => a + s.items.length, 0);
-    const done = steps.reduce((a, _, i) => a + checkedOf(i).filter(Boolean).length, 0);
-
-    const head = el('div', 'prep-head');
-    head.append(el('span', 'prep-head__title', `입력 순서 · ${title}`), el('span', 'mono prep-progress', `${done} / ${total}`));
-
-    const chips = el('div', 'prep-steps');
-    chips.style.gridTemplateColumns = `repeat(${steps.length}, minmax(0, 1fr))`;
-    steps.forEach((s, i) => {
-      const b = el('button', 'prep-step');
-      b.dataset.state = i === this.step ? 'current' : checkedOf(i).every(Boolean) ? 'done' : 'todo';
-      b.setAttribute('aria-pressed', String(i === this.step));
-      b.append(el('span', 'mono prep-step__n', String(i + 1)), el('span', 'prep-step__name', s.short));
-      b.addEventListener('click', () => { this.step = i; this.render(); });
-      chips.append(b);
-    });
-
-    const cur = steps[this.step];
-    const titles = el('div', 'prep-cur');
-    titles.append(el('span', 'prep-cur__title', cur.title), el('span', 'prep-cur__where', cur.where));
-
-    const items = el('div', 'prep-items');
-    const c = checkedOf(this.step);
-    cur.items.forEach((it, j) => {
-      const b = el('button', 'cl-item prep-item');
-      b.setAttribute('aria-pressed', String(c[j]));
-      const box = el('span', 'cl-item__box');
-      if (c[j]) box.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12 L10 17 L19 7"/></svg>';
-      const text = el('span', 'prep-item__text');
-      text.append(el('span', 'cl-item__challenge', it.label));
-      if (it.hint) text.append(el('span', 'prep-item__hint', it.hint));
-      const val = el('span', 'mono cl-item__response prep-item__value', it.value ?? '—');
-      val.dataset.missing = String(it.value === null);
-      b.append(box, text, val);
-      b.addEventListener('click', () => {
-        const arr = checkedOf(this.step);
-        arr[j] = !arr[j];
-        this.checked[this.step] = arr;
-        this.save();
-        this.render();
-      });
-      items.append(b);
-    });
-
-    panel.append(head, chips, titles, items);
     return panel;
   }
 }

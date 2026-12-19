@@ -211,7 +211,7 @@ export class MockSource extends SimSource {
       spoilers: this.t > 139 && this.t < 165 ? 1 : 0
     });
     // 스위치는 1초마다 (실제 SimConnect도 1초 주기)
-    if (this.ticks++ % 10 === 0) this.emit('switches', mockSwitches(this.t));
+    if (this.ticks++ % 10 === 0) this.emit('switches', mockSwitches(this.t, this.aircraft === 'fbw'));
     if (this.adapter) {
       const v: Record<string, number> = {};
       for (const [name] of this.adapter.vars) v[name] = this.vars[name] ?? 0;
@@ -252,7 +252,7 @@ const PROFILE: Key[] = [
 ];
 
 // 모의 비행에 맞춘 스위치 상태 (체크리스트 자동 체크 확인용). 일부는 일부러 맞지 않게 둔다 (예: 주기 중 APU BLEED OFF)
-function mockSwitches(t: number): SwitchValues {
+function mockSwitches(t: number, fbw: boolean): SwitchValues {
   const b = (x: boolean) => (x ? 1 : 0);
   const air = t >= 41 && t < 140;
   const engines = t >= 6 && t < 172;
@@ -268,8 +268,35 @@ function mockSwitches(t: number): SwitchValues {
     gearDown: b(!(air && t > 44 && t < 125)),
     spoilerArm: b((t >= 8 && t < 45) || (t >= 115 && t < 141)),
     eng1: b(engines), eng2: b(engines),
+    spoilerHandle: t > 139 && t < 165 ? 1 : 0,
+    apMaster: b(t >= 46 && t < 135),
+    engMode: t >= 5 && t < 8 ? 2 : 1,
+    ...(fbw ? mockFbw(t) : {}),
     // 월드맵에서 연료 3,960kg, ZFW 58.4t를 넣었다고 보고 시동 후부터 줄인다
     ...(() => { const fuel = 3960 - Math.max(0, Math.min(t, 172) - 6) * 12; return { fuelLb: fuel / 0.45359237, totalLb: (58400 + fuel) / 0.45359237 }; })()
+  };
+}
+
+// FBW L:Var 모의 값. 연료 펌프 R TK 2는 일부러 꺼 둔다 (자동 체크 '지금 OFF' 확인용)
+function mockFbw(t: number): SwitchValues {
+  const b = (x: boolean) => (x ? 1 : 0);
+  const air = t >= 41 && t < 140;
+  const parked = t < 10 || t >= 170;
+  return {
+    fBat1: 1, fBat2: 1, fExtPwr: b(t < 6),
+    fApuMaster: b(t < 9 || t >= 150), fApuAvail: b(t < 9 || t >= 152), fApuBleed: b(t < 7 || t >= 172),
+    fIr1: 1, fIr2: 1, fIr3: 1, fAlignSec: 0,
+    fStrobe: t >= 30 && t < 142 ? 0 : 1,
+    fLandL: (t >= 30 && t < 60) || (t >= 110 && t < 142) ? 0 : 2, fLandR: (t >= 30 && t < 60) || (t >= 110 && t < 142) ? 0 : 2,
+    fNose: t >= 30 && t < 45 ? 0 : (t >= 10 && t < 30) || (t >= 142 && t < 170) ? 1 : 2,
+    fRwyTurn: b((t >= 10 && t < 45) || (t >= 142 && t < 160)),
+    fPack1: 1, fPack2: 1, fEngBleed1: 1, fEngBleed2: 1,
+    fPumpL1: 1, fPumpL2: 1, fPumpR1: 1, fPumpR2: b(t >= 20 && t < 172), fPumpC1: 1, fPumpC2: 1,
+    fHydEng1: 1, fHydEng2: 1, fHydElec: 1, fPtu: 1,
+    fParkBrake: b(parked),
+    fAutoBrk: t < 41 ? 3 : t >= 115 && t < 145 ? 2 : 0,
+    fAp1: b(air && t >= 46 && t < 135), fAp2: 0,
+    fTcas: t >= 30 && t < 142 ? 2 : 0, fXpdr: t >= 30 && t < 142 ? 1 : 0
   };
 }
 

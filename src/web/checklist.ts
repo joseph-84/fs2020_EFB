@@ -1,5 +1,5 @@
-import { FLIGHT_PHASES, type AircraftKind, type FlightPhase } from '../shared/protocol';
-import { checklistFor, listItems, type CheckItem, type ChecklistDef, type ChecklistSet, type LiveValues } from './checklists';
+import { FLIGHT_PHASES, type AircraftKind, type FlightPhase, type McduStepState, type SwitchValues } from '../shared/protocol';
+import { checklistFor, listItems, type Ac, type CardKind, type CheckItem, type ChecklistDef, type ChecklistSet, type LiveValues, type PlanText } from './checklists';
 
 const STORE_PREFIX = 'efb.checklist.';
 const HIDE_KEY = 'efb.checklist.hideDone';
@@ -39,8 +39,13 @@ export class ChecklistView {
   private autoReason: string | null = null;
   private phase: FlightPhase | null = null;
   private aircraftLabel = '';
-  private live: LiveValues | null = null;
-  private mcduDone: boolean | null = null;
+  private live: SwitchValues | null = null;
+  private flight: { ias: number; onGround: boolean } | null = null;
+  private mcdu: Partial<Record<string, McduStepState>> | null = null;
+  private planVals: Pick<LiveValues, 'fuelOk' | 'towOk' | 'v1' | 'vr'> = {};
+  private text: PlanText = {};
+  // 항목 위 카드 (연료 계획, MCDU 상태, V속도). main.ts가 PREP 카드 모듈을 연결한다
+  private cardFor: ((kind: CardKind) => HTMLElement | null) | null = null;
   private hideDone = false;
   // 음성 진행: 켜져 있으면 현재 항목을 읽어 주고 조이스틱 버튼으로 다음 항목으로 넘긴다
   private say: ((text: string) => void) | null = null;
@@ -53,6 +58,7 @@ export class ChecklistView {
 
   setAircraft(kind: AircraftKind | undefined, label: string): void {
     const next = checklistFor(kind);
+    const changed = kind !== this.kind;
     this.kind = kind;
     this.aircraftLabel = label;
     if (next.id !== this.set.id) {
@@ -62,6 +68,7 @@ export class ChecklistView {
       this.load();
       if (this.phase) this.autoSelect(this.phase);
     }
+    if (!changed && next.id === this.set.id && label === this.aircraftLabel) return;
     this.latchAndRead();
     this.render();
   }
@@ -73,33 +80,95 @@ export class ChecklistView {
   }
 
   // 서버의 스위치 상태 (null = 시뮬레이터 연결 없음)
-  setSwitches(values: LiveValues | null): void {
+  setSwitches(values: SwitchValues | null): void {
     this.live = values;
     this.latchAndRead();
     this.render();
   }
 
-  // MCDU 탭 자동 입력이 끝났는지 (null = 단계 없음)
-  setMcduDone(done: boolean | null): void {
-    if (done === this.mcduDone) return;
-    this.mcduDone = done;
+  // 비행 데이터 중 자동 체크에 쓰는 값 (이륙 속도, 지상 여부). 10Hz로 오므로 다시 그리는 것은 바뀔 때만
+  setFlight(ias: number | null, onGround: boolean | null): void {
+    const next = ias === null || onGround === null ? null : { ias, onGround };
+    const before = this.flight;
+    this.flight = next;
+    const cur = this.set.lists[this.current];
+    // 이륙 목록을 보고 있을 때만 속도 변화로 다시 확인한다
+    if (cur.card === 'speeds' || before?.onGround !== next?.onGround) {
+      const n = this.pending();
+      this.latchAndRead();
+      if (this.pending() !== n || before?.onGround !== next?.onGround) this.render();
+    }
+  }
+
+  // MCDU 탭 자동 입력 단계 상태 (null = 단계 없음)
+  setMcdu(states: Partial<Record<string, McduStepState>> | null): void {
+    if (JSON.stringify(states) === JSON.stringify(this.mcdu)) return;
+    this.mcdu = states;
     this.latchAndRead();
     this.render();
   }
 
+  // 계획 값: 줄에 보여 줄 글자와 자동 체크에 쓰는 숫자 (연료 맞음, V1 등)
+  setPlan(text: PlanText, vals: Pick<LiveValues, 'fuelOk' | 'towOk' | 'v1' | 'vr'>): void {
+    if (JSON.stringify([text, vals]) === JSON.stringify([this.text, this.planVals])) return;
+    this.text = text;
+    this.planVals = vals;
+    this.latchAndRead();
+    this.render();
+  }
+
+  setCards(cardFor: (kind: CardKind) => HTMLElement | null): void {
+    this.cardFor = cardFor;
+    this.render();
+  }
+
+  // 카드 안 값이 바뀌어 다시 그려야 할 때 (연료 입력 등)
+  refresh(): void {
+    this.render();
+  }
+
+  private ac(): Ac | null {
+    return this.kind === 'fbw-a32nx' ? 'fbw' : this.kind === 'cessna' ? null : 'asobo';
+  }
+
+  // 이 기체에서 보이는 줄인지
+  private shows(it: CheckItem): boolean {
+    return !it.only || it.only === this.ac();
+  }
+
+  // 기본 기체에서 흐리게 '생략 가능'인 줄 (진행 숫자에서 빠짐)
+  private skipped(it: CheckItem): boolean {
+    return !!it.asoboSkip && this.ac() === 'asobo';
+  }
+
+  // 진행에 세는 줄
+  private counts(it: CheckItem): boolean {
+    return this.shows(it) && !this.skipped(it);
+  }
+
   private values(): LiveValues | null {
-    if (!this.live && this.mcduDone === null) return null;
-    const v: LiveValues = { ...(this.live ?? {}) };
-    if (this.mcduDone !== null) v.mcduDone = this.mcduDone ? 1 : 0;
+    if (!this.live && !this.mcdu && !this.flight) return null;
+    const v: LiveValues = { ...(this.live ?? {}), ...this.planVals };
+    if (this.live) {
+      // 시뮬레이터 연결 중일 때만 계획 비교 값을 쓴다
+    } else {
+      delete v.fuelOk;
+      delete v.towOk;
+    }
+    if (this.mcdu) v.mcdu = this.mcdu;
+    if (this.flight) { v.ias = this.flight.ias; v.onGround = this.flight.onGround ? 1 : 0; }
     return v;
   }
 
   // 이 기체에서 자동으로 읽는 항목인지
   private autoOf(it: CheckItem) {
-    if (!it.auto) return null;
-    if (this.kind === 'fbw-a32nx' && !it.auto.fbw) return null;
-    if (this.kind === 'cessna') return null;
-    return it.auto;
+    const ac = this.ac();
+    return ac ? it.auto?.[ac] ?? null : null;
+  }
+
+  // 값 글자의 {block} 같은 자리에 계획 값을 넣는다
+  private fill(t: string): string {
+    return t.replace(/\{(\w+)\}/g, (_, k: keyof PlanText) => this.text[k] ?? '—');
   }
 
   private liveOf(it: CheckItem): boolean | null {
@@ -141,9 +210,19 @@ export class ChecklistView {
     if (this.say && this.pending() !== before) this.readCurrent();
   }
 
-  // 현재 목록에서 아직 체크하지 않은 첫 항목
-  private pending(): number {
-    return this.checkedOf(this.set.lists[this.current]).indexOf(false);
+  // 현재 목록에서 아직 체크하지 않은 첫 항목 (보이지 않거나 생략 가능한 줄은 건너뜀)
+  private pending(l: ChecklistDef = this.set.lists[this.current]): number {
+    const items = listItems(l);
+    const c = this.checkedOf(l);
+    return c.findIndex((ok, i) => !ok && this.counts(items[i]));
+  }
+
+  private progress(l: ChecklistDef): { done: number; total: number } {
+    const items = listItems(l);
+    const c = this.checkedOf(l);
+    let done = 0, total = 0;
+    items.forEach((it, i) => { if (this.counts(it)) { total++; if (c[i]) done++; } });
+    return { done, total };
   }
 
   readCurrent(): void {
@@ -151,7 +230,7 @@ export class ChecklistView {
     const l = this.set.lists[this.current];
     const i = this.pending();
     const it = listItems(l)[i];
-    this.say(i < 0 ? `${l.name} complete` : `${it.name}. ${it.want}`);
+    this.say(i < 0 ? `${l.name} complete` : `${it.name}. ${this.fill(it.want)}`);
   }
 
   // 조이스틱 버튼 / "체크하고 다음": 지금 항목을 체크하고 다음 항목을 읽는다
@@ -206,7 +285,7 @@ export class ChecklistView {
   }
 
   private isDone(l: ChecklistDef): boolean {
-    return this.checkedOf(l).every(Boolean);
+    return this.pending(l) < 0;
   }
 
   private toggle(l: ChecklistDef, i: number): void {
@@ -245,7 +324,7 @@ export class ChecklistView {
     const it = listItems(l)[pending];
     text.append(
       el('span', 'cl-voice__hint', '읽는 중 · 조이스틱 버튼 = 체크하고 다음 · 자동 체크되면 저절로 넘어감'),
-      el('span', 'mono cl-voice__item', pending < 0 ? '모두 확인했습니다' : `${it.name} — ${it.want}`)
+      el('span', 'mono cl-voice__item', pending < 0 ? '모두 확인했습니다' : `${it.name} — ${this.fill(it.want)}`)
     );
     const again = el('button', 'cl-voice__btn', '다시 읽기');
     again.addEventListener('click', () => this.readCurrent());
@@ -267,19 +346,30 @@ export class ChecklistView {
     try { localStorage.setItem(STORE_PREFIX + this.set.id, JSON.stringify(this.marks)); } catch { /* 저장 불가 환경 무시 */ }
   }
 
-  private itemRow(l: ChecklistDef, it: CheckItem, idx: number, checked: boolean, reading: boolean): HTMLElement {
+  private itemRow(l: ChecklistDef, it: CheckItem, idx: number, checked: boolean, reading: boolean, next: boolean): HTMLElement {
     const b = el('button', 'cl-item');
     b.setAttribute('aria-pressed', String(checked));
     if (reading) { b.dataset.reading = 'true'; b.dataset.idx = `${l.id}:${idx}`; }
+    if (next) b.dataset.next = 'true';
+    const skip = this.skipped(it);
+    if (skip) b.dataset.skip = 'true';
     const box = el('span', 'cl-item__box');
     if (checked) box.innerHTML = CHECK_SVG;
     const text = el('span', 'cl-item__text');
     text.append(el('span', 'cl-item__challenge', it.name));
-    if (it.where) text.append(el('span', 'cl-item__where', it.where));
-    const chip = this.chip(it);
-    const c = el('span', 'cl-chip', chip.text);
-    c.dataset.kind = chip.kind;
-    b.append(box, text, el('span', 'mono cl-item__response', it.want), c);
+    if (it.where) text.append(el('span', 'cl-item__where', this.fill(it.where)));
+    const right = el('span', 'cl-item__right');
+    const tags = el('span', 'cl-item__tags');
+    const tag = skip ? '기본 기체 · 생략 가능' : it.only === 'fbw' ? 'FBW' : it.only === 'asobo' ? '기본 기체' : '';
+    if (tag) tags.append(el('span', 'cl-tag', tag));
+    if (!skip) {
+      const chip = this.chip(it);
+      const c = el('span', 'cl-chip', checked && chip.kind === 'wait' ? '체크' : chip.text);
+      c.dataset.kind = checked && chip.kind !== 'auto' ? 'manual' : chip.kind;
+      tags.append(c);
+    }
+    right.append(el('span', 'mono cl-item__response', this.fill(it.want)), tags);
+    b.append(box, text, right);
     b.addEventListener('click', () => this.toggle(l, idx));
     return b;
   }
@@ -288,23 +378,28 @@ export class ChecklistView {
     const lists = this.set.lists;
     const cur = lists[this.current];
     const curChecked = this.checkedOf(cur);
-    const done = curChecked.filter(Boolean).length;
-    const all = done === curChecked.length;
+    const curItems = listItems(cur);
+    const { done, total } = this.progress(cur);
+    const all = done === total;
 
-    // 왼쪽: 목록
+    // 왼쪽: 목록 (묶음 제목: 지상 준비, 시동 · 택시 …)
     const side = el('div', 'panel cl-lists');
     const head = el('div', 'cl-lists__head');
     const resetAll = el('button', 'cl-link', '전체 초기화');
     resetAll.addEventListener('click', () => { this.resetAll(); this.latchAndRead(); this.render(); });
     head.append(el('span', 'cl-lists__title', this.set.title), resetAll);
     side.append(head);
+    let section: string | undefined;
     lists.forEach((l, i) => {
+      if (l.section && l.section !== section) {
+        section = l.section;
+        side.append(el('span', 'cl-lists__section', l.section));
+      }
       const btn = el('button', 'cl-list');
-      const c = this.checkedOf(l);
-      const n = c.filter(Boolean).length;
-      const listDone = n === c.length;
-      btn.dataset.state = i === this.current ? 'current' : listDone ? 'done' : 'todo';
-      const st = el('span', 'cl-list__status', listDone ? '완료' : `${n}/${c.length}`);
+      const p = this.progress(l);
+      const listDone = p.done === p.total;
+      btn.dataset.state = i === this.current ? 'current' : listDone ? 'done' : p.done ? 'part' : 'todo';
+      const st = el('span', 'cl-list__status', listDone ? '완료' : `${p.done}/${p.total}`);
       st.dataset.done = String(listDone);
       const names = el('span', 'cl-list__names');
       names.append(el('span', 'cl-list__name', l.name));
@@ -322,26 +417,26 @@ export class ChecklistView {
       el('span', 'cl-main__name', cur.name),
       el('span', 'cl-main__reason', [this.autoReason, cur.ko].filter(Boolean).join(' · ') || this.aircraftLabel || ' ')
     );
-    const progress = el('span', 'mono cl-main__progress', `${done} / ${curChecked.length}`);
+    const progress = el('span', 'mono cl-main__progress', `${done} / ${total}`);
     progress.dataset.done = String(all);
     top.append(titles, progress);
 
     const bar = el('div', 'cl-bar');
     const fill = el('div', 'cl-bar__fill');
-    fill.style.width = `${Math.round((done / curChecked.length) * 100)}%`;
+    fill.style.width = `${total ? Math.round((done / total) * 100) : 100}%`;
     fill.dataset.done = String(all);
     bar.append(fill);
 
     // 범례 + 남은 것만 보기
     const legend = el('div', 'cl-legend');
-    const hasAuto = listItems(cur).some((it) => this.autoOf(it)) && this.values() !== null;
+    const hasAuto = curItems.some((it) => this.shows(it) && this.autoOf(it)) && this.values() !== null;
     if (hasAuto) {
       for (const [kind, label, desc] of [['auto', '자동', '스위치가 맞으면 저절로 체크'], ['wait', '지금 OFF', '읽을 수 있는데 아직 안 맞음'], ['manual', '직접', '눌러서 체크']] as const) {
-        const s = el('span', 'cl-legend__item');
+        const sp = el('span', 'cl-legend__item');
         const c = el('span', 'cl-chip', label);
         c.dataset.kind = kind;
-        s.append(c, document.createTextNode(desc));
-        legend.append(s);
+        sp.append(c, document.createTextNode(desc));
+        legend.append(sp);
       }
     } else {
       legend.append(el('span', 'cl-legend__item', this.values() === null ? '시뮬레이터에 연결되면 스위치를 읽어 자동으로 체크해요' : '이 목록은 눌러서 체크해요'));
@@ -357,12 +452,13 @@ export class ChecklistView {
     legend.append(hide);
 
     // 항목: 위치별 묶음을 두 칸으로 나눈다 (묶음이 칸을 넘어가면 이어지는 칸에 제목을 다시 붙인다)
-    const pending = curChecked.indexOf(false);
+    const pending = this.pending();
     type Row = { group: number; item?: { it: CheckItem; idx: number } };
     const rows: Row[] = [];
     let idx = 0;
     cur.groups.forEach((g, gi) => {
-      const visible = g.items.map((it) => ({ it, idx: idx++ })).filter(({ idx: k }) => !(this.hideDone && curChecked[k]));
+      const visible = g.items.map((it) => ({ it, idx: idx++ }))
+        .filter(({ it, idx: k }) => this.shows(it) && !(this.hideDone && (curChecked[k] || this.skipped(it))));
       if (visible.length === 0) return;
       if (g.name) rows.push({ group: gi });
       for (const item of visible) rows.push({ group: gi, item });
@@ -388,13 +484,21 @@ export class ChecklistView {
           if (!r.item) { col.append(this.groupHead(g.name, g.ko)); return; }
           if (pi === 1 && k === 0 && g.name) col.append(this.groupHead(g.name, `${g.ko} (계속)`));
           const { it, idx: n } = r.item;
-          col.append(this.itemRow(cur, it, n, curChecked[n], !!this.say && n === pending));
+          col.append(this.itemRow(cur, it, n, curChecked[n], !!this.say && n === pending, n === pending));
         });
         itemsBox.append(col);
       });
     }
 
+    // 아래: 지금 할 것 + 리셋 + 다음
     const actions = el('div', 'cl-actions');
+    const p = curItems[pending];
+    const now = el('span', 'cl-now');
+    if (p) {
+      now.append(el('span', 'cl-now__label', '지금 할 것'), el('span', 'cl-now__text', `${p.name} → ${this.fill(p.want)}`));
+    } else {
+      now.append(el('span', 'cl-now__text cl-now__text--done', '이 단계 끝 · 다음 단계로 넘어가세요'));
+    }
     const reset = el('button', 'cl-btn', '리셋');
     reset.addEventListener('click', () => this.resetList(cur));
     const nextList = lists[this.current + 1];
@@ -402,10 +506,12 @@ export class ChecklistView {
     next.dataset.ready = String(all);
     next.disabled = !nextList;
     if (nextList) next.addEventListener('click', () => this.select(this.current + 1));
-    actions.append(reset, next);
+    actions.append(now, reset, next);
 
     main.append(top, bar, legend);
     if (this.say) main.append(this.voiceBar(cur, pending));
+    const card = cur.card && this.cardFor ? this.cardFor(cur.card) : null;
+    if (card) main.append(card);
     main.append(itemsBox, actions);
     // 스위치 값이 1초마다 와서 다시 그리므로 스크롤 위치를 지킨다
     const prevItems = this.root.querySelector<HTMLElement>('.cl-items');
@@ -422,8 +528,14 @@ export class ChecklistView {
       reading.scrollIntoView({ block: 'nearest' });
     }
     this.lastReadIdx = reading?.dataset.idx;
+    // 목록을 바꾸면 고른 목록이 왼쪽에서 보이게
+    if (this.lastListId !== cur.id) {
+      side.querySelector<HTMLElement>('[data-state="current"]')?.scrollIntoView({ block: 'nearest' });
+      this.lastListId = cur.id;
+    }
   }
 
+  private lastListId: string | undefined;
   private lastReadIdx: string | undefined;
 
   private groupHead(name: string, ko: string): HTMLElement {

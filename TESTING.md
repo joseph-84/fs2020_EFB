@@ -272,6 +272,8 @@ FCU 화면을 띄워 놓고 태블릿으로 조작하면서 가상 콕핏의 FCU
 
 ## 13. PREP (M6)
 
+> 체크리스트 v3(2026-12-19)에서 PREP 탭이 없어졌다. 무게·연료는 CHECKLIST → FUEL & LOAD 카드, V속도는 TAKEOFF 카드에 있다. 입력 순서 목록은 MCDU 탭과 체크리스트로 대체 (20장).
+
 ROUTE 탭에서 **SimBrief OFP를 불러온 뒤** 확인한다. 직접 계산한 경로는 무게·연료가 비어 있는 것이 정상이다.
 
 | # | 확인 내용 | 기대 결과 | 결과 | 메모 |
@@ -389,6 +391,8 @@ V1·Rotate·Minimums는 PREP 값을 쓰므로 ROUTE에서 SimBrief OFP를 먼저
 
 ## 18. CHECKLIST 스위치 단위 + 자동 체크 (기본 A320)
 
+> v3(20장)로 바뀌었다. 단계 이름과 줄 수가 다르지만 자동 체크 동작(18-2 ~ 18-10)은 같다.
+
 기본 A320으로 콜드앤다크에서 시작해 한 번 비행한다. 11장(단계 자동 선택)과 같이 해도 된다.
 줄 오른쪽 표시: 초록 `자동` = 스위치가 맞음, 주황 `지금 OFF` 등 = 읽을 수 있는데 아직 안 맞음, 회색 `직접` = 읽지 못하는 항목.
 
@@ -426,7 +430,7 @@ V1·Rotate·Minimums는 PREP 값을 쓰므로 ROUTE에서 SimBrief OFP를 먼저
 
 ## 19. PREP 연료·무게 (SimBrief 없이)
 
-기본 A320, ROUTE 탭에서 출발·도착만 넣어 계산(SimBrief 없이)한 뒤 PREP 탭.
+기본 A320, ROUTE 탭에서 출발·도착만 넣어 계산(SimBrief 없이)한 뒤 CHECKLIST → FUEL & LOAD (위 카드). V속도는 TAKEOFF 카드.
 
 | # | 확인 | 기대 결과 | 결과 | 메모 |
 |---|---|---|---|---|
@@ -441,3 +445,41 @@ V1·Rotate·Minimums는 PREP 값을 쓰므로 ROUTE에서 SimBrief OFP를 먼저
 | 19-9 | SimBrief로 불러오기 | 왼쪽 위는 SimBrief FUEL, 아래는 IN SIM(SimBrief 계획과 비교) | | |
 
 ★: `TOTAL WEIGHT`, `FUEL TOTAL QUANTITY WEIGHT`(파운드)를 kg로 바꿔 쓴다. ZFW = 총중량 − 연료, TOW = 총중량 − TAXI 200kg.
+
+## 20. CHECKLIST v3 (에어버스 전체 절차, 2026-12-19)
+
+FBW로 콜드앤다크에서 한 번, 기본 A320으로 한 번. 체크리스트만 보고 따라 해서 이륙까지 가 본다.
+
+| # | 확인 | 기대 결과 | 결과 | 메모 |
+|---|---|---|---|---|
+| 20-1 | 탭 | FLY · MAP · ROUTE · MCDU · CHECKLIST 5개 (PREP 없음). 예전에 PREP 탭을 열어 둔 기기는 CHECKLIST로 열림 | | |
+| 20-2 | 왼쪽 목록 | 18단계, 묶음 제목(지상 준비 · 시동 · 택시 · 이륙 · 비행 · 접근 · 착륙 · 도착) | | |
+| 20-3 | 지금 할 것 | 안 한 첫 줄에 주황 테두리, 아래에 '지금 할 것' 한 줄. 단계가 끝나면 '다음' 버튼 초록 | | |
+| 20-4 | 체크리스트만 따라 해서 이륙 | 빠진 절차 없이 엔진 시동·택시·이륙이 됨 ★ | | 막힌 곳, 경고(ECAM·T.O CONFIG)가 나온 곳, 순서가 이상한 곳 |
+| 20-5 | FBW 오버헤드 스캔 | 아래 표의 FBW 자동 줄이 스위치를 바꾸면 주황 ↔ 초록 ★ | | 안 바뀌는 줄 이름 |
+| 20-6 | FBW 연료 펌프 | 펌프를 하나씩 끄면 L TK · CTR TK · R TK 중 맞는 줄이 '지금 1개 OFF' ★ | | 다른 줄이 바뀌면 어느 펌프 → 어느 줄인지 |
+| 20-7 | FBW flyPad 줄 | GPU·쵸크, SimBrief OFP, 연료·승객, 문, 푸시백 줄이 FBW에서만 나옴 | | |
+| 20-8 | 기본 A320 | flyPad 줄 대신 툴바·ATC 지상 서비스·.PLN 줄. 산소·여압·HYD 등은 흐리게 '생략 가능', 진행 숫자에서 빠짐 | | 기본 기체에서 실제로 동작하는 '생략 가능' 줄, 동작 안 하는 일반 줄 |
+| 20-9 | FUEL & LOAD 카드 | 위에 연료 계획(또는 SimBrief 연료)과 IN SIM. BLOCK만큼 넣으면 '탑재 연료' 줄 자동 체크 | | |
+| 20-10 | FMS PREP 카드 | MCDU 탭 단계 상태(✓ / …)와 V1·VR·V2. 'MCDU 탭에서 입력' 누르면 MCDU 탭으로. 단계가 끝나면 INIT A · F-PLN · INIT B · PERF 줄 자동 체크 | | |
+| 20-11 | TAKEOFF | 위에 V속도 카드. 이륙 활주 중 100 kt · V1 · VR 줄이 속도를 넘으면 자동 체크, 기어 업·AP·플랩 0·스포일러 해제도 자동 | | |
+| 20-12 | LANDING | 플랩 1 → 2 → 기어 → 3 → FULL 순서대로 자동 체크 (공중에서만) | | |
+| 20-13 | 음성 진행 | 기본 기체 '생략 가능' 줄과 다른 기체 줄은 건너뛰고 읽음 | | |
+
+FBW 자동 체크 변수 (docs.flybywiresim.com Flight Deck API 기준, ★ 실기 확인 필요):
+
+| 항목 | 변수 |
+|---|---|
+| BAT 1 · 2 / EXT PWR | `L:A32NX_OVHD_ELEC_BAT_1_PB_IS_AUTO`, `_BAT_2_` / `L:A32NX_OVHD_ELEC_EXT_PWR_PB_IS_ON` |
+| APU MASTER / AVAIL / BLEED | `L:A32NX_OVHD_APU_MASTER_SW_PB_IS_ON` / `L:A32NX_OVHD_APU_START_PB_IS_AVAILABLE` / `L:A32NX_OVHD_PNEU_APU_BLEED_PB_IS_ON` |
+| IR 1 · 2 · 3, 정렬 | `L:A32NX_OVHD_ADIRS_IR_n_MODE_SELECTOR_KNOB` (1 = NAV), `L:A32NX_ADIRS_REMAINING_IR_ALIGNMENT_TIME` |
+| STROBE / LAND L · R / NOSE | `L:LIGHTING_STROBE_0` (0 ON · 1 AUTO · 2 OFF) / `L:LIGHTING_LANDING_2`, `_3` (0 ON · 1 OFF · 2 RETRACT) / `L:LIGHTING_LANDING_1` (0 T.O · 1 TAXI · 2 OFF) |
+| RWY TURN OFF | `CIRCUIT SWITCH ON:21` |
+| PACK 1 · 2 / ENG BLEED 1 · 2 | `L:A32NX_OVHD_COND_PACK_n_PB_IS_ON` / `BLEED AIR ENGINE:1`, `:2` |
+| 연료 펌프 | L TK `FUELSYSTEM PUMP SWITCH:2`, `:5` · R TK `:3`, `:6` · CTR `FUELSYSTEM VALVE SWITCH:9`, `:10` ★ 문서에 3번 인덱스가 겹쳐 있어 20-6으로 확인 |
+| HYD | `L:A32NX_OVHD_HYD_ENG_n_PUMP_PB_IS_AUTO`, `L:A32NX_OVHD_HYD_EPUMPB_PB_IS_AUTO`, `L:A32NX_OVHD_HYD_PTU_PB_IS_AUTO` |
+| PARKING BRAKE / AUTO BRK | `L:A32NX_PARK_BRAKE_LEVER_POS` / `L:A32NX_AUTOBRAKES_ARMED_MODE` (3 = MAX) |
+| AP 1 / TCAS | `L:A32NX_FCU_AP_1_LIGHT_ON`, `_2_` / `L:A32NX_SWITCH_TCAS_POSITION` (2 = TA/RA) |
+| 두 기체 공통 | BEACON · NAV & LOGO · SEAT BELTS · FLAPS · GEAR · SPOILERS · `SPOILERS HANDLE POSITION` · ENG MODE `TURB ENG IGNITION SWITCH EX1:1` · `GENERAL ENG COMBUSTION` |
+
+기본 A320은 18장 표의 표준 SimVar에 `AUTOPILOT MASTER`, `SPOILERS HANDLE POSITION`, `TURB ENG IGNITION SWITCH EX1:1`이 더해졌다. FBW L:Var는 FBW일 때만 따로 요청하므로 기본 기체에는 영향이 없다.

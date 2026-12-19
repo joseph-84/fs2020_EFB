@@ -440,7 +440,7 @@ function buildSteps(p: RoutePlan, fbw: boolean, guided: boolean): StepDef[] {
   const routeRun = (r: Run) => (routeAuto ? r : null);
   const routeNote = fbw
     ? 'SimBridge를 켜면 자동으로 넣어요. 지금은 키패드로 직접 넣으세요.'
-    : '월드맵에서 .PLN을 불러오면 들어가요 (PREP 탭).';
+    : '월드맵에서 .PLN을 불러오면 들어가요 (ROUTE 탭에서 저장).';
   const skipRoute = !fbw;
 
   steps.push(step('dep', '출발 (활주로·SID)', `F-PLN → ${p.dep.icao} LAT REV → DEPARTURE`,
@@ -585,7 +585,7 @@ function buildSteps(p: RoutePlan, fbw: boolean, guided: boolean): StepDef[] {
       if (to.v2) await c.enter('L3', String(to.v2), 0.6);
       if (flaps) await c.enter('R3', flaps, 0.8);
       if (to.flex) await c.enter('R4', String(to.flex), 1);
-    } : null, to ? null : 'PREP에 이륙 성능 값이 없어요 (SimBrief로 불러오면 채워져요).', !to));
+    } : null, to ? null : '이륙 성능 값이 없어요 (체크리스트 FUEL & LOAD에서 연료·무게를 넣거나 SimBrief로 불러오면 채워져요).', !to));
 
   return steps;
 }

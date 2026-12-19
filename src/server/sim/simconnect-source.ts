@@ -11,7 +11,7 @@ import {
 } from 'node-simconnect';
 import { classifyAircraft } from '../aircraft.js';
 import type { AircraftAdapter, VarDef } from '../adapters/adapter.js';
-import { SWITCH_VARS, type FlightData, type SwitchValues } from '../../shared/protocol.js';
+import { FBW_SWITCH_VARS, SWITCH_VARS, type FlightData, type SwitchValues } from '../../shared/protocol.js';
 import { MobiFlightWasm } from './mobiflight.js';
 import { SimSource } from './source.js';
 
@@ -19,8 +19,8 @@ const APP_NAME = 'Tablet EFB Bridge';
 const RETRY_MS = 5000;
 const LB_TO_KG = 0.45359237;
 
-enum Def { Flight = 1, Title = 2, Autopilot = 3, Switches = 4 }
-enum Req { Flight = 1, Title = 2, Autopilot = 3, Switches = 4 }
+enum Def { Flight = 1, Title = 2, Autopilot = 3, Switches = 4, FbwSwitches = 5 }
+enum Req { Flight = 1, Title = 2, Autopilot = 3, Switches = 4, FbwSwitches = 5 }
 
 // 조이스틱 버튼 (체크리스트 다음 항목). 조이스틱 4개 × 버튼 32개를 모두 받아 두고 설정된 버튼만 쓴다.
 // maskable=false라 버튼은 시뮬레이터에서도 원래대로 동작한다
@@ -160,6 +160,19 @@ export class SimConnectSource extends SimSource {
     }
   }
 
+  private stdSwitches: SwitchValues | null = null;
+  private fbwSwitches: SwitchValues | null = null;
+
+  private requestFbwSwitches(handle: SimConnectConnection, on: boolean): void {
+    if (!on) this.fbwSwitches = null;
+    try {
+      handle.requestDataOnSimObject(Req.FbwSwitches, Def.FbwSwitches, SimConnectConstants.OBJECT_ID_USER,
+        on ? SimConnectPeriod.SECOND : SimConnectPeriod.NEVER, DataRequestFlag.DATA_REQUEST_FLAG_CHANGED);
+    } catch (e) {
+      console.warn('[simconnect] FBW 스위치 요청 실패:', (e as Error).message);
+    }
+  }
+
   private setup(handle: SimConnectConnection): void {
     for (const [name, unit] of FLIGHT_VARS) {
       handle.addToDataDefinition(Def.Flight, name, unit, SimConnectDataType.FLOAT64);
@@ -168,6 +181,10 @@ export class SimConnectSource extends SimSource {
     // 체크리스트 자동 체크용 스위치: 1초마다, 바뀔 때만
     for (const [, name, unit] of SWITCH_VARS) {
       handle.addToDataDefinition(Def.Switches, name, unit, SimConnectDataType.FLOAT64);
+    }
+    // FBW 전용 L:Var는 따로 정의해 FBW일 때만 요청한다 (다른 기체에서 0으로 읽혀 잘못 체크되지 않게)
+    for (const [, name, unit] of FBW_SWITCH_VARS) {
+      handle.addToDataDefinition(Def.FbwSwitches, name, unit, SimConnectDataType.FLOAT64);
     }
 
     // 비행 데이터: 매 sim frame 중 6프레임마다 (약 5~10Hz)
@@ -198,10 +215,17 @@ export class SimConnectSource extends SimSource {
         } else if (recv.requestID === Req.Switches) {
           const v: SwitchValues = {};
           for (const [key] of SWITCH_VARS) v[key] = recv.data.readFloat64();
-          this.emit('switches', v);
+          this.stdSwitches = v;
+          this.emit('switches', { ...v, ...(this.fbwSwitches ?? {}) });
+        } else if (recv.requestID === Req.FbwSwitches) {
+          const v: SwitchValues = {};
+          for (const [key] of FBW_SWITCH_VARS) v[key] = recv.data.readFloat64();
+          this.fbwSwitches = v;
+          this.emit('switches', { ...(this.stdSwitches ?? {}), ...v });
         } else if (recv.requestID === Req.Title) {
           const info = classifyAircraft(recv.data.readString256());
           console.log(`[simconnect] 기체: ${info.title} (${info.kind})`);
+          this.requestFbwSwitches(handle, info.kind === 'fbw-a32nx');
           this.setAircraft(info);
         }
       } catch (err) {

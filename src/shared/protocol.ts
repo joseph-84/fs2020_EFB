@@ -77,12 +77,12 @@ export type VoiceFamily = 'airbus' | 'ga';
 
 export const CALLOUTS: Array<{ id: CalloutId; phrase: string; group: string; when: string }> = [
   { id: 'kt100', phrase: 'One hundred knots', group: '이륙', when: '이륙 활주 100kt' },
-  { id: 'v1', phrase: 'V1', group: '이륙', when: 'PREP의 V1' },
-  { id: 'rotate', phrase: 'Rotate', group: '이륙', when: 'PREP의 VR' },
+  { id: 'v1', phrase: 'V1', group: '이륙', when: 'TAKEOFF 카드의 V1' },
+  { id: 'rotate', phrase: 'Rotate', group: '이륙', when: 'TAKEOFF 카드의 VR' },
   { id: 'posClimb', phrase: 'Positive climb', group: '이륙', when: '이륙 후 상승 확인 (기어 올림 신호)' },
   { id: 'toGo1000', phrase: 'One thousand to go', group: '상승·강하', when: 'FCU 목표 고도 1000ft 전' },
   { id: 'hundredAbove', phrase: 'Hundred above', group: '접근', when: 'MINIMUM +100ft' },
-  { id: 'minimums', phrase: 'Minimums', group: '접근', when: 'PREP의 MINIMUM 고도' },
+  { id: 'minimums', phrase: 'Minimums', group: '접근', when: 'LANDING 카드의 MDA' },
   { id: 'spoilers', phrase: 'Spoilers', group: '착륙 후', when: '접지 후 스포일러 펴짐' },
   { id: 'kt70', phrase: 'Seventy knots', group: '착륙 후', when: '감속 중 70kt' }
 ];
@@ -327,11 +327,54 @@ export const SWITCH_VARS = [
   ['spoilerArm', 'SPOILERS ARMED', 'bool'],
   ['eng1', 'GENERAL ENG COMBUSTION:1', 'bool'],
   ['eng2', 'GENERAL ENG COMBUSTION:2', 'bool'],
-  // PREP 무게·연료 (월드맵 무게 및 균형에서 넣은 값)
+  ['spoilerHandle', 'SPOILERS HANDLE POSITION', 'percent over 100'],
+  ['apMaster', 'AUTOPILOT MASTER', 'bool'],
+  ['engMode', 'TURB ENG IGNITION SWITCH EX1:1', 'number'], // 0 CRANK · 1 NORM · 2 IGN/START
+  // 연료·무게 카드 (월드맵 무게 및 균형 / flyPad에서 넣은 값)
   ['totalLb', 'TOTAL WEIGHT', 'pounds'],
   ['fuelLb', 'FUEL TOTAL QUANTITY WEIGHT', 'pounds']
 ] as const;
-export type SwitchKey = typeof SWITCH_VARS[number][0];
+
+// FBW A32NX 전용: 자체 L:Var와 FBW 연료 시스템 인덱스 (docs.flybywiresim.com Flight Deck API 기준, 실기 확인 필요).
+// FBW일 때만 따로 요청한다
+export const FBW_SWITCH_VARS = [
+  ['fBat1', 'L:A32NX_OVHD_ELEC_BAT_1_PB_IS_AUTO', 'number'],
+  ['fBat2', 'L:A32NX_OVHD_ELEC_BAT_2_PB_IS_AUTO', 'number'],
+  ['fExtPwr', 'L:A32NX_OVHD_ELEC_EXT_PWR_PB_IS_ON', 'number'],
+  ['fApuMaster', 'L:A32NX_OVHD_APU_MASTER_SW_PB_IS_ON', 'number'],
+  ['fApuAvail', 'L:A32NX_OVHD_APU_START_PB_IS_AVAILABLE', 'number'],
+  ['fApuBleed', 'L:A32NX_OVHD_PNEU_APU_BLEED_PB_IS_ON', 'number'],
+  ['fIr1', 'L:A32NX_OVHD_ADIRS_IR_1_MODE_SELECTOR_KNOB', 'number'], // 0 OFF · 1 NAV · 2 ATT
+  ['fIr2', 'L:A32NX_OVHD_ADIRS_IR_2_MODE_SELECTOR_KNOB', 'number'],
+  ['fIr3', 'L:A32NX_OVHD_ADIRS_IR_3_MODE_SELECTOR_KNOB', 'number'],
+  ['fAlignSec', 'L:A32NX_ADIRS_REMAINING_IR_ALIGNMENT_TIME', 'number'],
+  ['fStrobe', 'L:LIGHTING_STROBE_0', 'number'],      // 0 ON · 1 AUTO · 2 OFF
+  ['fLandL', 'L:LIGHTING_LANDING_2', 'number'],      // 0 ON · 1 OFF · 2 RETRACT
+  ['fLandR', 'L:LIGHTING_LANDING_3', 'number'],
+  ['fNose', 'L:LIGHTING_LANDING_1', 'number'],       // 0 T.O · 1 TAXI · 2 OFF
+  ['fRwyTurn', 'CIRCUIT SWITCH ON:21', 'bool'],
+  ['fPack1', 'L:A32NX_OVHD_COND_PACK_1_PB_IS_ON', 'number'],
+  ['fPack2', 'L:A32NX_OVHD_COND_PACK_2_PB_IS_ON', 'number'],
+  ['fEngBleed1', 'BLEED AIR ENGINE:1', 'bool'],
+  ['fEngBleed2', 'BLEED AIR ENGINE:2', 'bool'],
+  ['fPumpL1', 'FUELSYSTEM PUMP SWITCH:2', 'bool'],
+  ['fPumpL2', 'FUELSYSTEM PUMP SWITCH:5', 'bool'],
+  ['fPumpR1', 'FUELSYSTEM PUMP SWITCH:3', 'bool'],
+  ['fPumpR2', 'FUELSYSTEM PUMP SWITCH:6', 'bool'],
+  ['fPumpC1', 'FUELSYSTEM VALVE SWITCH:9', 'bool'],
+  ['fPumpC2', 'FUELSYSTEM VALVE SWITCH:10', 'bool'],
+  ['fHydEng1', 'L:A32NX_OVHD_HYD_ENG_1_PUMP_PB_IS_AUTO', 'number'],
+  ['fHydEng2', 'L:A32NX_OVHD_HYD_ENG_2_PUMP_PB_IS_AUTO', 'number'],
+  ['fHydElec', 'L:A32NX_OVHD_HYD_EPUMPB_PB_IS_AUTO', 'number'],
+  ['fPtu', 'L:A32NX_OVHD_HYD_PTU_PB_IS_AUTO', 'number'],
+  ['fParkBrake', 'L:A32NX_PARK_BRAKE_LEVER_POS', 'number'],
+  ['fAutoBrk', 'L:A32NX_AUTOBRAKES_ARMED_MODE', 'number'], // 0 DIS · 1 LO · 2 MED · 3 MAX
+  ['fAp1', 'L:A32NX_FCU_AP_1_LIGHT_ON', 'number'],
+  ['fAp2', 'L:A32NX_FCU_AP_2_LIGHT_ON', 'number'],
+  ['fTcas', 'L:A32NX_SWITCH_TCAS_POSITION', 'number'],    // 0 STBY · 1 TA · 2 TA/RA
+  ['fXpdr', 'L:A32NX_TRANSPONDER_MODE', 'number']         // 0 STBY · 1 AUTO · 2 ON
+] as const;
+export type SwitchKey = typeof SWITCH_VARS[number][0] | typeof FBW_SWITCH_VARS[number][0];
 export type SwitchValues = Partial<Record<SwitchKey, number>>;
 
 export interface SwitchesMessage {

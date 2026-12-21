@@ -160,8 +160,8 @@ const A320: ChecklistSet = {
   lists: [
     { id: 'power', name: 'POWER UP', ko: '전원 넣기', phase: 'preflight', section: S_GROUND, groups: [
       g(ETC, '지상 장비', [
-        i('GPU · 쵸크', '연결', 'flyPad → Ground', undefined, FBW_ONLY),
-        i('지상 전원', '연결', 'ATC 메뉴 → 지상 서비스 (없으면 APU만)', undefined, ASOBO_ONLY),
+        i('GPU · 쵸크', '연결', 'flyPad → Ground → Services · 쵸크는 Settings → Sim Options', undefined, FBW_ONLY),
+        i('지상 전원', '연결', 'ATC 창 → 지상 서비스 (없으면 APU만)', undefined, ASOBO_ONLY),
         i('비행 계획 (.PLN)', '월드맵에서 불러옴', '비행 시작 전 · {pln}', undefined, ASOBO_ONLY)
       ]),
       g(OVH, 'ELEC', [
@@ -176,7 +176,7 @@ const A320: ChecklistSet = {
     ] },
     { id: 'ovhd', name: 'OVERHEAD SCAN', ko: '오버헤드 · 왼쪽 위 → 오른쪽 아래', phase: 'preflight', section: S_GROUND, groups: [
       g(OVH, 'ADIRS', [
-        i('IR 1 · 2 · 3', 'NAV', '정렬 시작 · 길면 flyPad에서 즉시 정렬', fa(irNav, null)),
+        i('IR 1 · 2 · 3', 'NAV', '정렬 시작 · 길면 flyPad Quick Controls → Align ADIRS', fa(irNav, null)),
         i('ADIRS 정렬', '끝남', '오래 걸리면 다음 단계를 먼저 해도 돼요', fa(aligned, null), FBW_ONLY),
         i('ON BAT 불', '꺼짐 확인', '', undefined, SKIP)
       ]),
@@ -223,9 +223,9 @@ const A320: ChecklistSet = {
     ] },
     { id: 'fuel', name: 'FUEL & LOAD', ko: '연료 · 무게', phase: 'preflight', section: S_GROUND, card: 'fuel', groups: [
       g(ETC, 'flyPad', [
-        i('SimBrief OFP', 'IMPORT', 'flyPad → Dispatch · SimBrief로 불러온 경우만', undefined, FBW_ONLY),
-        i('연료 넣기', 'BLOCK {block}', 'flyPad → Fuel → 목표량 → Refuel', undefined, FBW_ONLY),
-        i('승객 · 화물', '{load}', 'flyPad → Payload → Board', undefined, FBW_ONLY)
+        i('SimBrief OFP', 'IMPORT', 'flyPad → Dashboard → Load From simBrief · SimBrief를 쓰면', undefined, FBW_ONLY),
+        i('연료 넣기', 'BLOCK {block}', 'flyPad → Ground → Fuel → 목표량 → ▶', undefined, FBW_ONLY),
+        i('승객 · 화물', '{load}', 'flyPad → Ground → Payload → Start Boarding', undefined, FBW_ONLY)
       ]),
       g(ETC, '툴바', [
         i('연료 넣기', 'BLOCK {block}', '툴바 → 무게 및 균형', undefined, ASOBO_ONLY),
@@ -272,8 +272,8 @@ const A320: ChecklistSet = {
     { id: 'before-start', name: 'BEFORE START', ko: '시동 전 · 푸시백', phase: 'preflight', section: S_GROUND, groups: [
       g(ETC, '허가 · 지상', [
         i('출발 허가', 'RECEIVED', 'SID · 고도 · 스쿽 코드'),
-        i('문 · GPU · 쵸크', '닫기 · 분리 · 제거', 'flyPad → Ground', undefined, FBW_ONLY),
-        i('문 · 지상 전원', '닫기 · 분리', 'ATC 메뉴 → 지상 서비스', undefined, ASOBO_ONLY)
+        i('문 · GPU · 쵸크', '닫기 · 분리 · 제거', 'flyPad → Ground → Services', undefined, FBW_ONLY),
+        i('문 · 지상 전원', '닫기 · 분리', 'ATC 창 → 지상 서비스', undefined, ASOBO_ONLY)
       ]),
       g(OVH, '오버헤드', [
         i('APU BLEED', 'ON', '', fa(on('fApuBleed'), on('apuBleed'))),
@@ -285,7 +285,7 @@ const A320: ChecklistSet = {
         i('XPDR CODE', 'SET', ''),
         i('PARKING BRAKE', 'ON · 푸시백이면 OFF', '')
       ]),
-      g(ETC, '푸시백', [i('푸시백', '필요하면 시작', 'flyPad → Pushback · 툴바')])
+      g(ETC, '푸시백', [i('푸시백', '필요하면 시작', 'FBW: flyPad → Ground → Pushback · 기본: ATC 창')])
     ] },
     { id: 'eng-start', name: 'ENGINE START', ko: '엔진 시동', phase: 'preflight', section: S_START, groups: [
       g(PED, '페데스탈', [
@@ -385,7 +385,7 @@ const A320: ChecklistSet = {
     { id: 'approach', name: 'APPROACH', ko: '접근', phase: 'descent', section: S_LAND, groups: [
       g(GLR, 'FCU · EFIS', [
         i('BARO', 'QNH {arrQnh}', '전이레벨에서'),
-        i('MINIMUM', '{mda}', 'BARO / RADIO'),
+        i('MINIMUM', '{mda}', 'MCDU PERF APPR의 MDA(BARO) · DH(RADIO)'),
         i('LS', 'ON', 'ILS 접근이면 · {ils}'),
         i('APPR', '누르기', 'LOC · G/S 파랑 → 초록')
       ]),
@@ -439,7 +439,7 @@ const A320: ChecklistSet = {
         i('NOSE', 'OFF', '', fa(pos(['fNose'], (x) => x === 2, NOSE), off('taxi'))),
         i('FUEL PUMPS', 'OFF', '6개', fa(off('fPumpL1', 'fPumpL2', 'fPumpC1', 'fPumpC2', 'fPumpR1', 'fPumpR2'), null))
       ]),
-      g(ETC, '지상', [i('GPU · 쵸크 · 문', '연결 · 열기', 'flyPad → Ground', undefined, FBW_ONLY)])
+      g(ETC, '지상', [i('GPU · 쵸크 · 문', '연결 · 열기', 'flyPad → Ground → Services', undefined, FBW_ONLY)])
     ] },
     { id: 'securing', name: 'SECURING', ko: '정리 · 전원 끄기', phase: 'landed', section: S_ARR, groups: [
       g(OVH, '오버헤드', [

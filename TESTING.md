@@ -483,3 +483,18 @@ FBW 자동 체크 변수 (docs.flybywiresim.com Flight Deck API 기준, ★ 실�
 | 두 기체 공통 | BEACON · NAV & LOGO · SEAT BELTS · FLAPS · GEAR · SPOILERS · `SPOILERS HANDLE POSITION` · ENG MODE `TURB ENG IGNITION SWITCH EX1:1` · `GENERAL ENG COMBUSTION` |
 
 기본 A320은 18장 표의 표준 SimVar에 `AUTOPILOT MASTER`, `SPOILERS HANDLE POSITION`, `TURB ENG IGNITION SWITCH EX1:1`이 더해졌다. FBW L:Var는 FBW일 때만 따로 요청하므로 기본 기체에는 영향이 없다.
+
+## 21. CHECKLIST 위치 안내 (?) (2026-12-21)
+
+실제 조종석과 그림을 비교한다. 그림은 직접 그린 도식이라 비율은 달라도 되고, **어느 패널의 몇 번째인지**가 맞아야 한다.
+
+| # | 확인 | 기대 결과 | 결과 | 메모 |
+|---|---|---|---|---|
+| 21-1 | ? 버튼 | A320 · Cessna 체크리스트 모든 줄 오른쪽에 ?. 줄을 누르면 체크, ?를 누르면 체크 없이 창이 뜸 | | |
+| 21-2 | 창 닫기 · 넘기기 | ✕ · 창 밖 · Esc로 닫힘. 이전 줄 · 다음 줄(← →)로 같은 단계 안에서 넘어감 | | |
+| 21-3 | 오버헤드 위치 ★ | OVERHEAD SCAN을 ?로 넘겨 보며 FBW 오버헤드와 비교: ADIRS · EXT LT · FUEL · AIR COND · ELEC · HYD · SIGNS · APU 칸 위치와 칸 안 순서 | | 틀린 칸 이름과 실제 위치 |
+| 21-4 | 앞쪽 위치 ★ | COCKPIT PREP · ENGINE START · TAKEOFF: EFIS · FCU · 페데스탈(ENG MASTER · MODE · 파킹 브레이크 · 트림) · AUTO BRK · ECAM 버튼 | | |
+| 21-5 | flyPad ★ | FUEL & LOAD · POWER UP · BEFORE START의 flyPad 줄: Dashboard → Load From simBrief, Ground → Services · Fuel · Payload · Pushback, Quick Controls → Align ADIRS가 실제 메뉴와 같은지 | | 다른 이름 (FBW 버전) |
+| 21-6 | 기본 A320 | 연료 · 승객은 툴바 → 무게 및 균형, 지상 전원 · 푸시백은 ATC 창, .PLN은 월드맵 그림 | | ATC 메뉴 줄 이름은 어림값 |
+| 21-7 | 다른 기체 기종 줄 | 기본 A320에서 '생략 가능' 줄도 ? 그림은 나옴 | | |
+| 21-8 | Cessna 172 / 152 ★ | 키 · MASTER · AVIONICS · 스위치 줄 · PARK BRAKE · 스로틀 · 믹스처 · CARB HEAT · 플랩 · 트림 · 연료 선택 위치가 실제와 맞는지 (G1000 · 클래식 · 152 각각) | | 다른 자리에 있는 것 |

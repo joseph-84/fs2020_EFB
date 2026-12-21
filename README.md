@@ -25,6 +25,12 @@
   - 결정(사용자 선택): 두 기체 한 흐름 + 기체별 표시, PREP 탭 없애고 카드로 체크리스트에 합침, FBW L:Var 읽기 추가
   - 에어버스 노멀 절차 18단계, 이륙·착륙은 손 동작 순서대로, '지금 할 것' 강조, 기본 기체에서 동작이 없을 수 있는 줄은 흐리게 '생략 가능'
   - **승인 (2026-12-19)**. 수정 요청 없음 ("시작하세요")
+- CHECKLIST 위치 안내(?) 시안 (2026-12-21): https://claude.ai/artifact/Ki7CS2jYyupdMHq8g4vQXi
+  - 사용자 요청: "체크리스트의 항목마다 우측에 물음표 동그라미를 두고 그거 누르면 실제 어디있는지 이미지로 플로팅 띄워줄 수 있나? FBW에는 익숙하지 않다보니 어디 그 버튼이 있는지를 모르겠어"
+  - 결정(사용자 선택): 직접 그린 패널 도식(인터넷 없이, FBW·기본 A320 같은 그림), 모든 줄에 ?
+  - 창: ① 어느 패널(오버헤드 · 조종석 앞쪽 · 시뮬레이터 화면 전체에서 주황 칸) + ② 그 안에서(스위치를 주황 테두리, 다음에 누를 곳은 파란 점선 2) + 한 줄 설명, 이전 줄 · 다음 줄
+  - Cessna 172는 시안에서 빠졌다가 사용자 요청("Cesna도 해주면 좋을 듯..", 2026-12-21)으로 같은 화면 · 같은 그림 방식으로 추가 (152도 같은 체크리스트 · 그림)
+  - **승인 (2026-12-21)**. 수정 요청 없음 ("시작해주세요")
 
 ## 목표
 남는 태블릿을 조종석 옆 보조 화면 겸 터치 조작판으로 쓴다.
@@ -114,6 +120,7 @@ src/
     fcu.ts                     FLY 화면의 FCU 카드 (Airbus / GA 레이아웃, 길게 누르기 반복, 현재 값 줄)
     map.ts                     MAP 탭 (Leaflet + OpenTopoMap, 경로·주변 공항/VOR·내 항공기, 진행 방향 위)
     checklist.ts, checklists.ts  CHECKLIST 탭과 체크리스트 내용 (A320 FLOWS 18단계, 기체별 줄·자동 체크 조건 / Cessna 172)
+    locator.ts, locator-data.ts  체크리스트 ? 위치 안내 창과 도식 데이터 (패널 부품 좌표 · 위치 · 줄 이름 연결)
     route.ts                   ROUTE 탭
     prep.ts                    체크리스트 카드 (연료 계획·실제 무게, MCDU 상태, V속도). 옛 PREP 탭
     setup.ts                   옛 PREP 입력 순서 (지금은 tons()만 씀)
@@ -138,6 +145,7 @@ src/
 - [~] v2 화면: FCU·FLIGHT를 FLY 하나로 통합, MAP 탭 추가 (서버 `/api/map/nav`: 화면 범위의 공항·VOR·NDB). 시안 v2 승인 (2026-11-07). 모의 데이터로 검증, 실기 테스트 대기 (TESTING.md 15·16장)
 - [~] PREP 연료·무게 (SimBrief 없이): FUEL PLAN(승객·화물·대체 공항·추가 연료 → TRIP·비상 5%·최종 예비 30분·TAXI·BLOCK, A320neo 근사) + IN SIM(`TOTAL WEIGHT`·`FUEL TOTAL QUANTITY WEIGHT`로 탑재 연료·ZFW·TOW, 계획과 비교, 이륙 후에는 이륙 전 값 유지). V속도 근사값과 MCDU INIT B·PERF 자동 입력이 이 값을 씀. 공용 계산 `src/shared/fuel.ts`. 시안 승인 (2026-12-19). 모의 데이터로 검증, 실기 테스트 대기 (TESTING.md 19장)
 - [~] CHECKLIST v3 (에어버스 전체 절차): 18단계(POWER UP → OVERHEAD SCAN → FUEL & LOAD → FMS PREP → COCKPIT PREP → BEFORE START → ENGINE START → … → TAKEOFF 조작 → … → LANDING 구성 → … → SECURING). FBW·기본 A320 한 흐름에 기체별 줄(flyPad / 툴바), 기본 기체 '생략 가능' 줄은 진행에서 뺌. FBW L:Var 35개(`FBW_SWITCH_VARS`, FBW일 때만 따로 요청)로 펌프·ADIRS·PACK·BLEED·HYD·조명·자동 브레이크·AP·TCAS 자동 체크. 이륙 속도(100kt·V1·VR)·MCDU 단계별 상태·탑재 연료/TOW도 자동. '지금 할 것' 강조. PREP 탭 없앰 → 카드(FUEL & LOAD, FMS PREP, TAKEOFF)로 이동, 탭 5개. 시안 승인 (2026-12-19). 모의 비행(FBW·기본 A320)으로 검증, 실기 테스트 대기 (TESTING.md 20장)
+- [~] CHECKLIST 위치 안내(?): A320 체크리스트 모든 줄 오른쪽에 ? 버튼 → 떠 있는 창에 전체 지도(오버헤드 · 조종석 앞쪽 · 시뮬레이터 화면) + 세부 도식 26장(오버헤드 12 · 앞쪽 10 · flyPad · 툴바 · 월드맵 · EFB 카드), 위치 98곳. Cessna 172/152: 조종석 지도 1장 + 세부 8장(스위치 패널 · 출력 레버 · 비행 계기 · 엔진 계기 · 무전기 · 바닥 · 조종간 · 밖), 위치 27곳(G1000 · 클래식 차이는 설명 글로). 그림은 `src/web/locator-data.ts`의 부품 좌표로 그림(사진 아님). flyPad 메뉴 이름은 docs.flybywiresim.com flyPadOS 3 문서 기준으로 맞추고 체크리스트 안내 글도 고침. 시안 승인 (2026-12-21). 모의 비행(FBW·기본 A320)으로 검증, 실기 테스트 대기 (TESTING.md 21장)
 - [x] CHECKLIST v2 → v3로 대체: 기본 A320 13단계(COLD & DARK ~ SECURING) 스위치 단위, 표준 SimVar 19개로 자동 체크(현재 목록에서 맞으면 체크해 두고 유지), MCDU 자동 입력 완료 연동, 남은 것만 보기. FBW는 기어·플랩·스포일러·엔진·MCDU만 자동, Cessna는 기존 목록(수동). 시안 승인 (2026-12-19). 모의 비행으로 자동 체크·풀기·리셋·스크롤 유지 검증 (2026-12-19), 실기 테스트 대기 (TESTING.md 18장)
 - [~] MCDU 탭: 시안 승인 (2026-12-18). 자동 입력 6단계(INIT A / 출발 / 항로 / 도착 / INIT B / PERF) + 터치 키패드. FBW 페이지 배치와 SimBridge 메시지 형식은 FBW·SimBridge 소스로 확인. 모의 FBW MCDU로 6단계 전체, 오류 후 계속, 화면 없는 경우(기본 A320 / SimBridge 없는 FBW) 키 순서 검증 (2026-12-18). 실기 테스트 대기 (TESTING.md 17장)
 - [~] M5 ROUTE: FS2020 항법 데이터(Little Navmap DB)로 경로 계산, SimBrief는 연료·CI·대체 공항만, 위치 기준 진행 표시, FLIGHT 탭 NEXT WPT/DESTINATION: 모의 데이터로 검증 (2026-11-07), 실기 테스트 대기 (TESTING.md 12장)

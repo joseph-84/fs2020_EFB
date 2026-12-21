@@ -1,5 +1,6 @@
 import { FLIGHT_PHASES, type AircraftKind, type FlightPhase, type McduStepState, type SwitchValues } from '../shared/protocol';
 import { checklistFor, listItems, type Ac, type CardKind, type CheckItem, type ChecklistDef, type ChecklistSet, type LiveValues, type PlanText } from './checklists';
+import { Locator, spotFor, type LocEntry } from './locator';
 
 const STORE_PREFIX = 'efb.checklist.';
 const HIDE_KEY = 'efb.checklist.hideDone';
@@ -346,7 +347,25 @@ export class ChecklistView {
     try { localStorage.setItem(STORE_PREFIX + this.set.id, JSON.stringify(this.marks)); } catch { /* 저장 불가 환경 무시 */ }
   }
 
+  // ? 위치 안내: 지금 목록에서 보이는 줄 중 위치가 있는 것만 넘겨 본다
+  private locator: Locator | null = null;
+  private locEntries(l: ChecklistDef): { it: CheckItem; entry: LocEntry }[] {
+    const ac = this.ac() ?? 'asobo';
+    return listItems(l).filter((it) => this.shows(it)).flatMap((it) => {
+      const spot = spotFor(this.set.id, it.name, ac);
+      return spot ? [{ it, entry: { name: it.name, want: this.fill(it.want), spot } }] : [];
+    });
+  }
+  private openLoc(l: ChecklistDef, it: CheckItem): void {
+    const list = this.locEntries(l);
+    const k = list.findIndex((x) => x.it === it);
+    if (k < 0) return;
+    this.locator ??= new Locator();
+    this.locator.open(list.map((x) => x.entry), k);
+  }
+
   private itemRow(l: ChecklistDef, it: CheckItem, idx: number, checked: boolean, reading: boolean, next: boolean): HTMLElement {
+    const row = el('div', 'cl-row');
     const b = el('button', 'cl-item');
     b.setAttribute('aria-pressed', String(checked));
     if (reading) { b.dataset.reading = 'true'; b.dataset.idx = `${l.id}:${idx}`; }
@@ -371,7 +390,14 @@ export class ChecklistView {
     right.append(el('span', 'mono cl-item__response', this.fill(it.want)), tags);
     b.append(box, text, right);
     b.addEventListener('click', () => this.toggle(l, idx));
-    return b;
+    row.append(b);
+    if (spotFor(this.set.id, it.name, this.ac() ?? 'asobo')) {
+      const q = el('button', 'cl-loc', '?');
+      q.setAttribute('aria-label', `${it.name} 위치 보기`);
+      q.addEventListener('click', () => this.openLoc(l, it));
+      row.append(q);
+    }
+    return row;
   }
 
   private render(): void {

@@ -160,7 +160,7 @@ const A320: ChecklistSet = {
   lists: [
     { id: 'power', name: 'POWER UP', ko: '전원 넣기', phase: 'preflight', section: S_GROUND, groups: [
       g(ETC, '지상 장비', [
-        i('GPU · 쵸크', '연결', 'flyPad → Ground → Services · 쵸크는 Settings → Sim Options', undefined, FBW_ONLY),
+        i('GPU · 쵸크', '연결', 'flyPad → Ground → Services → Ground Power Unit · Wheel Chocks', undefined, FBW_ONLY),
         i('지상 전원', '연결', 'ATC 창 → 지상 서비스 (없으면 APU만)', undefined, ASOBO_ONLY),
         i('비행 계획 (.PLN)', '월드맵에서 불러옴', '비행 시작 전 · {pln}', undefined, ASOBO_ONLY)
       ]),
@@ -223,9 +223,9 @@ const A320: ChecklistSet = {
     ] },
     { id: 'fuel', name: 'FUEL & LOAD', ko: '연료 · 무게', phase: 'preflight', section: S_GROUND, card: 'fuel', groups: [
       g(ETC, 'flyPad', [
-        i('SimBrief OFP', 'IMPORT', 'flyPad → Dashboard → Load From simBrief · SimBrief를 쓰면', undefined, FBW_ONLY),
+        i('SimBrief OFP', 'IMPORT', 'flyPad → Dashboard → Import SimBrief Data · SimBrief를 쓰면', undefined, FBW_ONLY),
         i('연료 넣기', 'BLOCK {block}', 'flyPad → Ground → Fuel → 목표량 → ▶', undefined, FBW_ONLY),
-        i('승객 · 화물', '{load}', 'flyPad → Ground → Payload → Start Boarding', undefined, FBW_ONLY)
+        i('승객 · 화물', '{load}', 'flyPad → Ground → Payload → 승객 · 화물 → 탑승 버튼', undefined, FBW_ONLY)
       ]),
       g(ETC, '툴바', [
         i('연료 넣기', 'BLOCK {block}', '툴바 → 무게 및 균형', undefined, ASOBO_ONLY),

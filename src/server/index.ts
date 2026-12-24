@@ -39,6 +39,7 @@ import { FakeFbwMcdu } from './mcdu/fake-fbw.js';
 import { McduService } from './mcdu/service.js';
 import { simLoad, type SimLoad } from '../shared/fuel.js';
 import { SimBridgeClient, type McduLink } from './mcdu/simbridge.js';
+import { SimBridgeLauncher } from './mcdu/simbridge-launcher.js';
 
 const args = process.argv.slice(2);
 // --mock 또는 --mock=a320|fbw|cessna|c152
@@ -49,6 +50,9 @@ const portArg = args.find((a) => a.startsWith('--port='));
 const navdbArg = args.find((a) => a.startsWith('--navdb='))?.slice('--navdb='.length);
 // FBW SimBridge (원격 MCDU). 보통 같은 PC에서 8380 포트로 돈다. --simbridge=주소:포트 로 바꿀 수 있다
 const simbridgeAddr = args.find((a) => a.startsWith('--simbridge='))?.slice('--simbridge='.length) ?? process.env.SIMBRIDGE ?? '127.0.0.1:8380';
+// SimBridge가 꺼져 있으면 켠다 (FBW 기체일 때만). --no-simbridge-start 로 끄고, --simbridge-exe=경로 로 실행 파일 지정
+const simbridgeStart = !args.includes('--no-simbridge-start') && process.env.SIMBRIDGE_START !== '0';
+const simbridgeExe = args.find((a) => a.startsWith('--simbridge-exe='))?.slice('--simbridge-exe='.length) ?? process.env.SIMBRIDGE_EXE;
 const port = portArg ? Number(portArg.split('=')[1]) : Number(process.env.PORT ?? DEFAULT_PORT);
 const BROADCAST_MS = 100; // UI 갱신 최대 10Hz (저사양 태블릿 부하 고려)
 
@@ -65,6 +69,7 @@ const MIME: Record<string, string> = {
   '.woff': 'font/woff',
   '.json': 'application/json',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon'
 };
 
@@ -96,6 +101,10 @@ if (useMock && mockAircraft === 'fbw') {
   mcduLink = new SimBridgeClient(`ws://${simbridgeAddr}/interfaces/v1/mcdu`);
 }
 const mcdu = new McduService(source, mcduLink);
+const link = mcduLink;
+const launcher = !useMock && simbridgeStart && link
+  ? new SimBridgeLauncher({ addr: simbridgeAddr, exe: simbridgeExe, isUp: () => link.serverUp })
+  : null;
 let mcduDirty = false;
 let latestSwitches: SwitchValues | null = null;
 let simWeights: SimLoad | null = null;
@@ -317,6 +326,7 @@ source.on('connection', (connected) => {
     phase.reset();
     callouts.reset();
     mcdu.setAircraft(null);
+    launcher?.setWanted(false);
     latestSwitches = null;
     simWeights = null;
     mcdu.setSim(null);
@@ -332,6 +342,7 @@ source.on('aircraft', (info, unavailable) => {
   }
   aircraft = info;
   mcdu.setAircraft(info.kind);
+  launcher?.setWanted(info.kind === 'fbw-a32nx');
   broadcast(voiceMessage());
   apUnavailable = unavailable;
   broadcast(statusMessage());
@@ -433,6 +444,7 @@ async function loadRouteData(): Promise<void> {
 function shutdown(): void {
   source.stop();
   mcduLink?.stop();
+  launcher?.stop();
   pc.stop();
   server.close();
   process.exit(0);

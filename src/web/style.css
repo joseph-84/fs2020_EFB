@@ -826,6 +826,8 @@ tr[data-state="next"] .route-ident__tag { font-weight: 700; color: var(--bg); ba
 .loc__fig { margin: 0; box-sizing: border-box; padding: 10px; border-radius: 14px; background: #0E1218; border: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .loc__fig svg { width: 100%; height: auto; display: block; font-family: var(--font); }
 .loc__fig--map svg { max-height: 58vh; }
+.loc__fig--photo { justify-content: flex-start; }
+.loc__fig--photo svg { max-height: 58vh; border-radius: 8px; background: #000; }
 .loc__cap { font-size: 13px; color: var(--muted); }
 .loc__foot { display: flex; align-items: center; gap: 12px; }
 .loc__how { flex: 1; min-width: 0; font-size: 17px; line-height: 1.5; }

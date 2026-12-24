@@ -251,6 +251,7 @@ export const PANELS: Record<string, Panel> = {
 
 // 줄에서 가리킬 곳: 세부 그림 + 강조할 부품 (+ 다음에 누를 부품) + 화면 속 추가 그림
 export interface Spot {
+  id?: string;      // SPOTS의 키 (아래에서 채움). FS2020 화면(locator-photos.ts)을 찾을 때 쓴다
   p: string;
   on: string[];
   on2?: string[];
@@ -273,7 +274,7 @@ export const SPOTS: Record<string, Spot> = {
   // 오버헤드
   'adirs.ir': { p: 'adirs', on: ['ir1', 'ir3', 'ir2'], where: `${OVH_ROW} 맨 왼쪽 위 · ADIRS`, how: '아래 노브 3개를 한 칸씩 돌려요. 왼쪽부터 IR 1 · 3 · 2 순서예요.' },
   'adirs.align': { p: 'adirs', on: ['disp'], where: `${OVH_ROW} 맨 왼쪽 위 · ADIRS 창`, how: '창의 남은 시간이 0이 되면 정렬 끝. 오래 걸리면 flyPad 맨 위 Quick Controls → Align ADIRS.' },
-  'adirs.onbat': { p: 'adirs', on: ['ob1', 'ob3', 'ob2'], where: `${OVH_ROW} 맨 왼쪽 위 · ADIRS`, how: '노브 위 ON BAT 불 3개가 꺼져 있으면 돼요.' },
+  'adirs.onbat': { p: 'adirs', on: ['ob1', 'ob3', 'ob2'], where: `${OVH_ROW} 맨 왼쪽 위 · ADIRS`, how: 'ADIRS 글자 바로 아래 ON BAT 불이 꺼져 있으면 돼요.' },
   'extlt.strobe': { p: 'extlt', on: ['strobe'], where: `${OVH_ROW} 맨 아래 줄 왼쪽 · EXT LT`, how: '맨 왼쪽 스위치 · 위 ON / 가운데 AUTO / 아래 OFF' },
   'extlt.beacon': { p: 'extlt', on: ['beacon'], where: `${OVH_ROW} 맨 아래 줄 왼쪽 · EXT LT`, how: '왼쪽에서 두 번째 스위치 · 위 ON / 아래 OFF' },
   'extlt.wing': { p: 'extlt', on: ['wing'], where: `${OVH_ROW} 맨 아래 줄 왼쪽 · EXT LT`, how: '왼쪽에서 세 번째 스위치' },
@@ -360,14 +361,14 @@ export const SPOTS: Record<string, Spot> = {
   'mcdu.minimum': { p: 'mcdu', on: ['perf'], where: '페데스탈 맨 앞 MCDU · PERF APPR', how: 'PERF APPR 페이지의 MDA(BARO) 또는 DH(RADIO)에 입력 · PFD에 표시' },
   'mcdu.fuelpred': { p: 'mcdu', on: ['fuelpred'], where: '페데스탈 맨 앞 MCDU', how: 'FUEL PRED 키 · 도착 연료 · EXTRA' },
   // 화면
-  'fp.ofp': { p: 'flypad', on: ['mDash'], where: '왼쪽 창가 태블릿 flyPad · Dashboard', how: 'Dashboard → Load From simBrief (MCDU에는 따로 넣어요)',
-    extra: [['xOfp', 'tab', 200, 120, 330, 40, 'Load From simBrief']] },
-  'fp.fuel': { p: 'flypad', on: ['mGround'], on2: ['gFuel'], where: '왼쪽 창가 태블릿 flyPad · Ground → Fuel', how: 'Ground → 위 Fuel 탭 → 목표량 입력 → ▶ 버튼 (구름 버튼은 SimBrief 값)',
+  'fp.ofp': { p: 'flypad', on: ['mDash'], where: '왼쪽 창가 태블릿 flyPad · Dashboard', how: '왼쪽 맨 위 아이콘(Dashboard) → Import SimBrief Data. flyPad 설정에 SimBrief 아이디가 있어야 해요 (MCDU에는 따로 넣어요)',
+    extra: [['xOfp', 'tab', 200, 120, 330, 40, 'Import SimBrief Data']] },
+  'fp.fuel': { p: 'flypad', on: ['mGround'], on2: ['gFuel'], where: '왼쪽 창가 태블릿 flyPad · Ground → Fuel', how: '왼쪽 트럭 아이콘(Ground) → 위 Fuel 탭 → 아래 막대나 숫자 칸으로 목표량 → 오른쪽 ▶ (Refuel Time: Instant · Fast · Real)',
     extra: [...FP_GROUND_TABS, ['xFuel', 'tab', 200, 140, 330, 40, '목표량 kg  ▶']] },
-  'fp.payload': { p: 'flypad', on: ['mGround'], on2: ['gPay'], where: '왼쪽 창가 태블릿 flyPad · Ground → Payload', how: 'Ground → 위 Payload 탭 → 승객 · 화물 → Start Boarding (Quick Controls → Finish Boarding으로 바로 끝)',
-    extra: [...FP_GROUND_TABS, ['xPay', 'tab', 200, 140, 330, 40, 'Start Boarding']] },
-  'fp.services': { p: 'flypad', on: ['mGround'], on2: ['gServ'], where: '왼쪽 창가 태블릿 flyPad · Ground → Services', how: 'Ground → Services: GPU(Connect External Power) · 문 · 연료차 · 탑승교. 쵸크는 Settings → Sim Options',
-    extra: [...FP_GROUND_TABS, ['xGpu', 'tab', 200, 120, 330, 34, 'Connect External Power'], ['xDoor', 'tab', 200, 162, 330, 34, 'Door Fwd · Door Aft']] },
+  'fp.payload': { p: 'flypad', on: ['mGround'], on2: ['gPay'], where: '왼쪽 창가 태블릿 flyPad · Ground → Payload', how: '왼쪽 트럭 아이콘(Ground) → 위 Payload 탭 → Planned 칸에 승객 · 화물 → 아래 파란 탑승 버튼 (Boarding Time: Instant · Fast · Real)',
+    extra: [...FP_GROUND_TABS, ['xPay', 'tab', 200, 140, 330, 40, '승객 · 화물 → 탑승 버튼']] },
+  'fp.services': { p: 'flypad', on: ['mGround'], on2: ['gServ'], where: '왼쪽 창가 태블릿 flyPad · Ground → Services', how: '왼쪽 트럭 아이콘(Ground) → 위 Services 탭 → Ground Power Unit · Wheel Chocks (켜지면 초록). 문 · 연료차 · 탑승교도 여기',
+    extra: [...FP_GROUND_TABS, ['xGpu', 'tab', 200, 120, 330, 34, 'Ground Power Unit'], ['xDoor', 'tab', 200, 162, 330, 34, 'Wheel Chocks · Door Fwd']] },
   'fp.push': { p: 'flypad', on: ['mGround'], on2: ['gPush'], where: '왼쪽 창가 태블릿 flyPad · Ground → Pushback', how: 'Ground → Pushback → Call Tug → 방향 · 속도 (끝나면 Release Tug)',
     extra: [...FP_GROUND_TABS, ['xTug', 'tab', 200, 140, 330, 40, 'Call / Release Tug']] },
   'tb.fuel': { p: 'toolbar', on: ['tWb'], on2: ['wbFuel'], where: '화면 맨 위 툴바 (마우스를 위로)', how: '무게 및 균형 → 연료 탭', extra: WB_WIN },
@@ -406,6 +407,8 @@ export const SPOTS: Record<string, Spot> = {
   'c.prop': { p: 'cExt', on: ['prop'], where: '밖 · 프로펠러 앞', how: '사람 · 물건이 없는지 보고 시동' },
   'efb.card': { p: 'efb', on: ['eCard'], where: '이 화면 · FUEL & LOAD 카드', how: '체크리스트 위 카드의 IN SIM · TOW 줄이 초록이면 맞아요' }
 };
+
+for (const [k, v] of Object.entries(SPOTS)) v.id = k;
 
 // A320 체크리스트 줄 이름 → 위치. 같은 이름이 단계마다 나와도 같은 스위치다.
 // 기체마다 다른 줄은 { fbw, asobo }.

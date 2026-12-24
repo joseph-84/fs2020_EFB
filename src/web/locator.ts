@@ -1,6 +1,7 @@
 // 체크리스트 줄의 ? 를 누르면 뜨는 위치 안내 창.
 // 왼쪽: 어느 패널인지(전체 지도), 오른쪽: 그 패널 안에서 어느 스위치인지(세부 그림).
 import { A320_LOC, C172_LOC, MAPS, PANELS, SPOTS, type Diagram, type Part, type Spot } from './locator-data';
+import { photoFor, SHOTS, type Rect, type Ring, type View } from './locator-photos';
 import type { Ac } from './checklists';
 
 export interface LocEntry { name: string; want: string; spot: Spot }
@@ -143,13 +144,63 @@ function mapAreas(spot: Spot): string[] {
   return [...areas];
 }
 
-export function renderSpot(spot: Spot): { map: string; detail: string } {
+// --- FS2020 화면 버전 (locator-photos.ts에 있는 위치만) ---
+const shotUrl = (file: string) => `shots/${file}`;
+
+// 너무 납작한 확대 부분은 위아래로 넓혀 보기 좋게 (화면 밖으로는 안 나감)
+function roomy([x, y, w, h]: Rect, iw: number, ih: number): Rect {
+  const minH = Math.min(ih, Math.round(w * 0.38));
+  if (h >= minH) return [x, y, w, h];
+  const ny = Math.max(0, Math.min(ih - minH, Math.round(y + h / 2 - minH / 2)));
+  return [x, ny, w, minH];
+}
+
+function ellipse([cx, cy, w, h]: Ring, cls: string): string {
+  return `<ellipse class="${cls}" cx="${cx}" cy="${cy}" rx="${w / 2 + 6}" ry="${h / 2 + 6}" vector-effect="non-scaling-stroke"/>`;
+}
+
+function renderPhoto(view: View, r: Ring[], r2: Ring[], name: string): { map: string; detail: string; title: string } {
+  const O = SHOTS[view.ov], Z = SHOTS[view.zi];
+  const [bx, by, bw, bh] = view.box;
+  const map = `<svg viewBox="0 0 ${O.w} ${O.h}" role="img" aria-label="${esc(`${O.title} · ${name}`)}" preserveAspectRatio="xMidYMid meet">`
+    + `<image href="${shotUrl(O.file)}" x="0" y="0" width="${O.w}" height="${O.h}"/>`
+    + `<path d="M0 0H${O.w}V${O.h}H0Z M${bx} ${by}v${bh}h${bw}v${-bh}Z" fill="rgba(5,7,10,0.5)" fill-rule="evenodd"/>`
+    + `<rect class="loc-hl" x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="${Math.round(Math.min(bw, bh) * 0.04)}" vector-effect="non-scaling-stroke"/>`
+    + '</svg>';
+  const [zx, zy, zw, zh] = roomy(view.zoom, Z.w, Z.h);
+  const out: string[] = [];
+  out.push(`<svg viewBox="${zx} ${zy} ${zw} ${zh}" role="img" aria-label="${esc(`${Z.title} 확대 · ${name}`)}" preserveAspectRatio="xMidYMid meet">`);
+  out.push(`<image href="${shotUrl(Z.file)}" x="0" y="0" width="${Z.w}" height="${Z.h}"/>`);
+  for (const g of r2) out.push(ellipse(g, 'loc-hl loc-hl--2'));
+  for (const g of r) out.push(ellipse(g, 'loc-hl'));
+  if (r.length && r2.length) {
+    // 1 → 2 순서 번호 (화면 크기에 맞춘 크기)
+    const rad = Math.max(zw, zh) * 0.022;
+    const num = ([cx, cy, w, h]: Ring, n: number, cls: string) => {
+      const x = cx + w / 2 + 2, y = cy - h / 2 - 2;
+      return `<circle cx="${x}" cy="${y}" r="${rad}" class="${cls}"/><text x="${x}" y="${y}" class="loc-num__t" style="font-size:${(rad * 1.3).toFixed(1)}px" text-anchor="middle" dominant-baseline="middle">${n}</text>`;
+    };
+    out.push(num(r[0], 1, 'loc-num'), num(r2[0], 2, 'loc-num loc-num--2'));
+  }
+  out.push('</svg>');
+  return { map, detail: out.join(''), title: Z.title };
+}
+
+export function renderSpot(spot: Spot, name = ''): { map: string; detail: string; title: string; photo: boolean } {
+  const ph = photoFor(spot.id);
   const panel = PANELS[spot.p];
+  if (ph) {
+    const r = renderPhoto(ph.view, ph.spot.r, ph.spot.r2 ?? [], name);
+    // flyPad는 화면 이름(Ground › Fuel 등), 조종석은 패널 이름
+    return { ...r, title: ph.view.zi.startsWith('fp') ? r.title : panel.title, photo: true };
+  }
   const m = MAPS[panel.map];
   const detail: Diagram = { title: panel.title, parts: [...panel.parts, ...(spot.extra ?? [])], caption: panel.caption };
   return {
     map: svg(m, 340, 440, mapAreas(spot), [], `${m.title} 전체`, true),
-    detail: svg(detail, 600, 360, spot.on, spot.on2 ?? [], `${panel.title} 세부`, false)
+    detail: svg(detail, 600, 360, spot.on, spot.on2 ?? [], `${panel.title} 세부`, false),
+    title: panel.title,
+    photo: false
   };
 }
 
@@ -206,7 +257,7 @@ export class Locator {
 
   private render(): void {
     const e = this.entries[this.idx];
-    const { map, detail } = renderSpot(e.spot);
+    const { map, detail, title, photo } = renderSpot(e.spot, e.name);
     const dlg = el('div', 'loc__dlg');
     dlg.setAttribute('role', 'dialog');
     dlg.setAttribute('aria-modal', 'true');
@@ -223,11 +274,11 @@ export class Locator {
     head.append(titles, el('span', 'mono loc__count', `${this.idx + 1} / ${this.entries.length}`), close);
 
     const body = el('div', 'loc__body');
-    const m = el('figure', 'loc__fig loc__fig--map');
-    m.append(el('figcaption', 'loc__cap', '① 어느 패널'));
+    const m = el('figure', `loc__fig loc__fig--map${photo ? ' loc__fig--photo' : ''}`);
+    m.append(el('figcaption', 'loc__cap', photo ? '① 어느 패널 · FS2020 화면' : '① 어느 패널'));
     m.insertAdjacentHTML('beforeend', map);
-    const d = el('figure', 'loc__fig loc__fig--detail');
-    d.append(el('figcaption', 'loc__cap', `② 그 안에서 · ${PANELS[e.spot.p].title}`));
+    const d = el('figure', `loc__fig loc__fig--detail${photo ? ' loc__fig--photo' : ''}`);
+    d.append(el('figcaption', 'loc__cap', `② 그 안에서 · ${title}`));
     d.insertAdjacentHTML('beforeend', detail);
     body.append(m, d);
 

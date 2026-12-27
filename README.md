@@ -1,8 +1,26 @@
 # 02. 태블릿 터치 EFB / 컴패니언 앱
 
-**상태:** M1~M6 + 음성 콜아웃(04) + v2 화면(FLY 통합·MAP) + MCDU 탭 구현 완료. 기본 A320 FCU·FLIGHT 실기 테스트 통과(2026-11-07, 게임 PC 로컬 브라우저). 태블릿 LAN 접속, Cessna, FBW(M3), 비행 단계·체크리스트(M4), ROUTE(M5)는 실기 미확인. 테스트 절차는 [TESTING.md](TESTING.md)
+**상태:** FLY · MAP · ROUTE · MCDU · CHECKLIST 5개 탭, 음성 콜아웃(04), 체크리스트 위치 안내(FS2020 화면), SimBridge 자동 실행까지 구현 완료. 실기 테스트는 기본 A320 FCU · 비행 정보만 통과(2026-11-07, 게임 PC 로컬 브라우저). 나머지(태블릿 LAN 접속, FBW, Cessna, ROUTE, MCDU, 체크리스트)는 모의 비행으로만 확인했다. 테스트 절차는 [TESTING.md](TESTING.md)
 
-- 상세 기획: [PLAN.md](PLAN.md)
+FS2020 PC에서 브리지 서버(Node + SimConnect)를 켜고, 같은 LAN의 태블릿 브라우저(Windows · 안드로이드 · 아이패드)로 접속해 FCU 조작 · 지도 · 경로 · MCDU 입력 · 체크리스트를 터치로 쓴다. 기본 A320neo, FlyByWire A32NX, Cessna 152/172를 지원한다.
+
+## 화면
+아래 화면은 모두 모의 모드(`--mock=fbw`)로 찍었다. 위쪽 MOCK 표시는 그 때문이다.
+
+| FLY | MAP |
+|---|---|
+| ![FLY 탭: FCU 터치 조작과 비행 정보](docs/screens/fly.webp) | ![MAP 탭: 경로와 주변 공항 · VOR](docs/screens/map.webp) |
+| SPD · HDG · ALT · V/S를 터치로 바꾸고, 속도 · 연료 · 다음 지점 · 비행 단계를 한 화면에 | 경로, 주변 공항 · VOR · NDB, 내 항공기 |
+| **ROUTE** | **MCDU** |
+| ![ROUTE 탭: Little Navmap DB로 계산한 경로](docs/screens/route.webp) | ![MCDU 탭: 자동 입력과 터치 키패드](docs/screens/mcdu.webp) |
+| FS2020 항법 데이터(Little Navmap DB)로 경로 계산. SimBrief는 무게 · 연료 · CI만 | 경로 · 연료 값을 MCDU에 자동 입력, 터치 키패드, FBW는 SimBridge로 화면까지 |
+| **CHECKLIST** | **위치 안내(?)** |
+| ![CHECKLIST 탭: 에어버스 절차 18단계](docs/screens/checklist.webp) | ![체크리스트 위치 안내: FS2020 화면에서 스위치 위치 표시](docs/screens/locator-overhead.webp) |
+| 콜드앤다크부터 18단계, 스위치 하나하나. FBW는 L:Var로 자동 체크 | 줄마다 ? 버튼 → 그 스위치가 FS2020 화면 어디에 있는지 |
+
+## 문서와 디자인 기록
+
+- 상세 기획: [PLAN.md](PLAN.md) · 테스트 절차: [TESTING.md](TESTING.md)
 - 디자인 시안 v1: https://claude.ai/artifact/8B8fXTzQWURHtG9J9a5FxE
   - 화면: FCU(A320), FLIGHT, ROUTE, CHECKLIST, AP(Cessna 변형)
   - 기준 해상도: 1440×960 (3:2 가로), 다크 테마, Airbus B612 글꼴
@@ -41,18 +59,19 @@
 ## 목표
 남는 태블릿을 조종석 옆 보조 화면 겸 터치 조작판으로 쓴다.
 
-## 구조 (초안)
+## 구성
 ```
 [FS2020 PC] SimConnect ⇄ 브리지 서버 ──(LAN, WebSocket)──▶ [태블릿] 브라우저 UI
 ```
 - 브리지 서버는 이후 프로젝트(04 음성 부기장 등)에서도 공통 코어로 재사용한다.
 
-## 기능 후보
-- FCU 터치 조작: SPD / HDG / ALT / VS, LOC / APPR
-- 비행 정보: 비행 단계, 연료, 남은 거리, ETA
-- SimBrief OFP 불러오기, 경로와 웨이포인트 표시
-- 기체별 체크리스트(기본 A320 / FBW / Cessna)
-- Sim rate 조절
+## 주요 기능
+- FCU 터치 조작: SPD / HDG / ALT / VS, LOC / APPR, AP · A/THR, Sim rate
+- 비행 정보: 비행 단계 자동 감지, 연료, 다음 지점, 남은 거리
+- 경로: Little Navmap DB로 SID · 항로 · STAR · 접근 계산, MSFS `.PLN` 저장, 지도에 표시
+- MCDU 자동 입력(INIT A · 출발 · 항로 · 도착 · INIT B · PERF)과 터치 키패드 (MobiFlight WASM, FBW는 SimBridge)
+- 체크리스트: 에어버스 절차 18단계(기본 A320 · FBW), Cessna 172/152. 줄마다 스위치 위치 안내
+- 음성 콜아웃과 체크리스트 음성 진행 (게임 PC 스피커)
 
 ## 설계 원칙
 - 터치 우선 UI: 큰 버튼, 높은 대비, 야간 모드
@@ -62,8 +81,9 @@
 
 ### 준비 (최초 1회)
 1. [Node.js](https://nodejs.org/) LTS(22.13 이상)를 설치한다. ROUTE 탭이 Node 내장 SQLite를 쓴다.
-3. ROUTE용으로 Little Navmap에서 MSFS 2020 Scenery Library를 한 번 불러온다. 브리지가 `%APPDATA%\ABarthel\little_navmap_db\little_navmap_msfs.sqlite`를 자동으로 찾는다.
 2. 이 폴더를 FS2020이 설치된 PC로 복사한다.
+3. ROUTE용으로 Little Navmap에서 MSFS 2020 Scenery Library를 한 번 불러온다. 브리지가 `%APPDATA%\ABarthel\little_navmap_db\little_navmap_msfs.sqlite`를 자동으로 찾는다.
+4. MCDU 탭을 쓰려면 아래 "MCDU 탭 준비"를 본다.
 
 ### 실행
 - `start-efb.bat`을 더블클릭한다. 최초 실행 시 패키지를 설치하고, 실행할 때마다 다시 빌드한다(약 5초).
@@ -84,7 +104,7 @@
 | `--simbridge=주소:포트` | FBW SimBridge 위치 (기본 `127.0.0.1:8380`, 환경 변수 `SIMBRIDGE`도 가능) |
 | `--simbridge-exe=경로` | SimBridge 실행 파일 직접 지정 (기본: FlyByWire Installer 설정이나 Community 폴더에서 `flybywire-externaltools-simbridge\fbw-simbridge.exe`를 찾음. 환경 변수 `SIMBRIDGE_EXE`도 가능) |
 | `--no-simbridge-start` | SimBridge 자동 실행 끄기 (환경 변수 `SIMBRIDGE_START=0`도 가능) |
-| 주소 끝에 `#fcu` | 해당 탭으로 시작 (`#flight`, `#route`, `#prep`, `#mcdu`, `#checklist`). `#voice`는 음성 설정 패널을 연 채로 시작 |
+| 주소 끝에 `#fly` | 해당 탭으로 시작 (`#map`, `#route`, `#mcdu`, `#checklist`). 옛 주소 `#fcu` · `#flight`는 FLY, `#prep`은 CHECKLIST로 열린다. `#voice`는 음성 설정 패널을 연 채로 시작 |
 
 ### MCDU 탭 준비
 - **MobiFlight WASM 모듈**이 필요하다. Community 폴더에 `mobiflight-event-module`이 있으면 된다. MobiFlight Connector를 설치·업데이트할 때 같이 깔린다. 없으면 Connector의 Extras 메뉴에서 WASM 모듈을 설치한다. Connector 프로그램은 켜 둘 필요가 없고, 켜 둬도 충돌하지 않는다(채널을 따로 쓴다).
@@ -103,6 +123,7 @@
 
 ## 구조
 ```
+docs/screens/                  README 화면 (모의 모드 캡처)
 src/
   shared/protocol.ts           서버 ⇄ UI 메시지 타입
   shared/fuel.ts               SimBrief 없을 때 연료·무게 근사 계산, 시뮬레이터 실제 무게 (서버·화면 공용)
@@ -126,6 +147,7 @@ src/
   server/sim/simconnect-source.ts  SimConnect 연결, 비행 데이터 구독
   server/sim/mock-source.ts    모의 데이터
   web/                         태블릿용 웹 UI (Vite + 바닐라 TS)
+    public/shots/              위치 안내용 FS2020 화면 (FBW A32NX에서 찍음)
     fcu.ts                     FLY 화면의 FCU 카드 (Airbus / GA 레이아웃, 길게 누르기 반복, 현재 값 줄)
     map.ts                     MAP 탭 (Leaflet + OpenTopoMap, 경로·주변 공항/VOR·내 항공기, 진행 방향 위)
     checklist.ts, checklists.ts  CHECKLIST 탭과 체크리스트 내용 (A320 FLOWS 18단계, 기체별 줄·자동 체크 조건 / Cessna 172)

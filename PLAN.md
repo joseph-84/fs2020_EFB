@@ -1,4 +1,4 @@
-# 02. 태블릿 터치 EFB: 상세 기획
+# 태블릿 터치 EFB: 상세 기획
 
 > 상태: 디자인 v1 **승인됨 (2026-10-22)**. M1·M2 구현 완료, 실기 테스트는 주말 예정 ([TESTING.md](TESTING.md)).
 
@@ -28,7 +28,7 @@
 | 브리지 | Node.js + TypeScript + `node-simconnect` | 서버와 UI를 한 언어로 작성. 순수 JS 구현이라 SimConnect DLL 의존이 적음 |
 | UI | 웹(TypeScript, 경량 프레임워크) | 태블릿은 브라우저만 있으면 됨. 다른 기기로 확장하기 쉬움 |
 | 통신 | WebSocket (JSON) | 실시간 양방향 통신 |
-| FBW L:Var | SimConnect L:Var 읽기와 쓰기 → 안 되는 항목은 MobiFlight WASM 경유 | 01 프로젝트와 같은 WASM 모듈 재사용 |
+| FBW L:Var | SimConnect L:Var 읽기와 쓰기 → 안 되는 항목은 MobiFlight WASM 경유 | MobiFlight 아두이노 패널과 같은 WASM 모듈 재사용 |
 
 ### 기체 어댑터
 브리지가 `TITLE`이나 aircraft path로 기체를 판별한다. UI에는 **공통 명령**만 보내고, 어댑터가 기체별 변수와 이벤트로 변환한다.

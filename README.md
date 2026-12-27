@@ -1,6 +1,6 @@
-# 02. 태블릿 터치 EFB / 컴패니언 앱
+# FS2020 태블릿 터치 EFB
 
-**상태:** FLY · MAP · ROUTE · MCDU · CHECKLIST 5개 탭, 음성 콜아웃(04), 체크리스트 위치 안내(FS2020 화면), SimBridge 자동 실행까지 구현 완료. 실기 테스트는 기본 A320 FCU · 비행 정보만 통과(2026-11-07, 게임 PC 로컬 브라우저). 나머지(태블릿 LAN 접속, FBW, Cessna, ROUTE, MCDU, 체크리스트)는 모의 비행으로만 확인했다. 테스트 절차는 [TESTING.md](TESTING.md)
+**상태:** FLY · MAP · ROUTE · MCDU · CHECKLIST 5개 탭, 음성 콜아웃, 체크리스트 위치 안내(FS2020 화면), SimBridge 자동 실행까지 구현 완료. 실기 테스트는 기본 A320 FCU · 비행 정보만 통과(2026-11-07, 게임 PC 로컬 브라우저). 나머지(태블릿 LAN 접속, FBW, Cessna, ROUTE, MCDU, 체크리스트)는 모의 비행으로만 확인했다. 테스트 절차는 [TESTING.md](TESTING.md)
 
 FS2020 PC에서 브리지 서버(Node + SimConnect)를 켜고, 같은 LAN의 태블릿 브라우저(Windows · 안드로이드 · 아이패드)로 접속해 FCU 조작 · 지도 · 경로 · MCDU 입력 · 체크리스트를 터치로 쓴다. 기본 A320neo, FlyByWire A32NX, Cessna 152/172를 지원한다.
 
@@ -52,7 +52,7 @@ FS2020 PC에서 브리지 서버(Node + SimConnect)를 켜고, 같은 LAN의 태
 - CHECKLIST 위치 안내 · 실제 사진 시안 (2026-12-24): https://claude.ai/artifact/PoNRtS9cjDn1c4vGoScA3z
   - 사용자 요청: "이미지를 실제 기체 이미지를 쓰는게 좋겠네요 알아보기가 힘들어요" → 사진 출처는 위키미디어 공용(CC 라이선스) 선택
   - 시안: 같은 창에 ① 사진 전체 + 주황 네모, ② 같은 사진 확대 + 주황 동그라미, 아래 출처 한 줄. 사진 6~7장(A319 오버헤드, A320 오버헤드, A321 정면, A318 페데스탈, A320 스로틀, MCDU, Cessna 172SP G1000). flyPad · 툴바 · ATC 창 · EFB · 사이드스틱 · Cessna 바닥 · 외부는 지금 그림 유지
-  - 사용자 의견: "flight simulator 패널 화면이면 더 좋겠는데.." → 사용자가 FBW A32NX 화면 13장을 직접 찍어 줌(오버헤드 2, 글레어실드, 기장 쪽 · 가운데 계기판, MCDU·ECAM, 페데스탈 앞 · 뒤, 뒤쪽 오버헤드, flyPad 4). 시안을 이 화면으로 바꿈. 원본은 `/data/dev/fs/data/fs-screens/fbw/`. Cessna · 기본 A320 툴바 · ATC 창은 그림 유지, 필요하면 따로 요청
+  - 사용자 의견: "flight simulator 패널 화면이면 더 좋겠는데.." → 사용자가 FBW A32NX 화면 13장을 직접 찍어 줌(오버헤드 2, 글레어실드, 기장 쪽 · 가운데 계기판, MCDU·ECAM, 페데스탈 앞 · 뒤, 뒤쪽 오버헤드, flyPad 4). 시안을 이 화면으로 바꿈. Cessna · 기본 A320 툴바 · ATC 창은 그림 유지, 필요하면 따로 요청
   - 화면에서 확인: flyPad Dashboard 버튼은 "Import SimBrief Data", 바퀴 쵸크는 Ground › Services의 "Wheel Chocks" (안내 글 고칠 것)
   - **승인 (2026-12-24)**. 수정 요청 없음 ("승인합니다"). 찍은 화면도 GitHub 저장소에 같이 올리기로 함
 
@@ -63,7 +63,7 @@ FS2020 PC에서 브리지 서버(Node + SimConnect)를 켜고, 같은 LAN의 태
 ```
 [FS2020 PC] SimConnect ⇄ 브리지 서버 ──(LAN, WebSocket)──▶ [태블릿] 브라우저 UI
 ```
-- 브리지 서버는 이후 프로젝트(04 음성 부기장 등)에서도 공통 코어로 재사용한다.
+- 브리지 서버 하나가 SimConnect · MobiFlight WASM · SimBridge 연결을 맡고, 화면은 WebSocket으로 받기만 한다.
 
 ## 주요 기능
 - FCU 터치 조작: SPD / HDG / ALT / VS, LOC / APPR, AP · A/THR, Sim rate
@@ -173,7 +173,7 @@ src/
 - [~] M3 FBW 어댑터: FBW L:Var + A32NX.FCU_* 이벤트, 모의 데이터로 검증 (2026-11-07), 실기 테스트 대기 (TESTING.md 6장)
 - [~] M4 비행 단계 감지 + FLIGHT PHASE 표시 + CHECKLIST (A320 NORMAL / Cessna 172, 단계별 자동 선택): 모의 데이터로 검증 (2026-11-07), 실기 테스트 대기 (TESTING.md 11장)
 - [~] M6 PREP 탭: 무게·연료(SimBrief), V속도(SimBrief TLR 또는 A320 근사), 기체별 입력 순서(FBW 8단계 / 기본 A320 9단계 / Cessna 5단계), MSFS .PLN 자동 저장(`문서\Tablet EFB`). 추가 시안 승인 (2026-11-07, 수정 요청 없음). 모의 OFP로 검증, 실기 테스트 대기 (TESTING.md 13장)
-- [~] 음성 콜아웃(04 프로젝트): 상태바 VOICE 버튼과 설정 패널, 콜아웃 9개(기체별 켜고 끄기), 게임 PC 출력(2026-11-07 태블릿 출력 제거, 게임 PC 고정), CHECKLIST 음성 진행과 조이스틱 버튼. 모의 비행으로 검증 (2026-11-07), 실기 테스트 대기 (TESTING.md 14장)
+- [~] 음성 콜아웃: 상태바 VOICE 버튼과 설정 패널, 콜아웃 9개(기체별 켜고 끄기), 게임 PC 출력(2026-11-07 태블릿 출력 제거, 게임 PC 고정), CHECKLIST 음성 진행과 조이스틱 버튼. 모의 비행으로 검증 (2026-11-07), 실기 테스트 대기 (TESTING.md 14장)
 - [~] v2 화면: FCU·FLIGHT를 FLY 하나로 통합, MAP 탭 추가 (서버 `/api/map/nav`: 화면 범위의 공항·VOR·NDB). 시안 v2 승인 (2026-11-07). 모의 데이터로 검증, 실기 테스트 대기 (TESTING.md 15·16장)
 - [~] PREP 연료·무게 (SimBrief 없이): FUEL PLAN(승객·화물·대체 공항·추가 연료 → TRIP·비상 5%·최종 예비 30분·TAXI·BLOCK, A320neo 근사) + IN SIM(`TOTAL WEIGHT`·`FUEL TOTAL QUANTITY WEIGHT`로 탑재 연료·ZFW·TOW, 계획과 비교, 이륙 후에는 이륙 전 값 유지). V속도 근사값과 MCDU INIT B·PERF 자동 입력이 이 값을 씀. 공용 계산 `src/shared/fuel.ts`. 시안 승인 (2026-12-19). 모의 데이터로 검증, 실기 테스트 대기 (TESTING.md 19장)
 - [~] CHECKLIST v3 (에어버스 전체 절차): 18단계(POWER UP → OVERHEAD SCAN → FUEL & LOAD → FMS PREP → COCKPIT PREP → BEFORE START → ENGINE START → … → TAKEOFF 조작 → … → LANDING 구성 → … → SECURING). FBW·기본 A320 한 흐름에 기체별 줄(flyPad / 툴바), 기본 기체 '생략 가능' 줄은 진행에서 뺌. FBW L:Var 35개(`FBW_SWITCH_VARS`, FBW일 때만 따로 요청)로 펌프·ADIRS·PACK·BLEED·HYD·조명·자동 브레이크·AP·TCAS 자동 체크. 이륙 속도(100kt·V1·VR)·MCDU 단계별 상태·탑재 연료/TOW도 자동. '지금 할 것' 강조. PREP 탭 없앰 → 카드(FUEL & LOAD, FMS PREP, TAKEOFF)로 이동, 탭 5개. 시안 승인 (2026-12-19). 모의 비행(FBW·기본 A320)으로 검증, 실기 테스트 대기 (TESTING.md 20장)

@@ -70,7 +70,7 @@ export type Command =
   | { name: 'mcdu.select'; step: number }
   | { name: 'mcdu.pauseEach'; on: boolean };
 
-// --- 음성 콜아웃 (04) ---
+// --- 음성 콜아웃 ---
 
 export type CalloutId = 'kt100' | 'v1' | 'rotate' | 'posClimb' | 'toGo1000' | 'hundredAbove' | 'minimums' | 'spoilers' | 'kt70';
 export type VoiceFamily = 'airbus' | 'ga';

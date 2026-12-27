@@ -494,7 +494,34 @@ FBW 자동 체크 변수 (docs.flybywiresim.com Flight Deck API 기준, ★ 실�
 | 21-2 | 창 닫기 · 넘기기 | ✕ · 창 밖 · Esc로 닫힘. 이전 줄 · 다음 줄(← →)로 같은 단계 안에서 넘어감 | | |
 | 21-3 | 오버헤드 위치 ★ | OVERHEAD SCAN을 ?로 넘겨 보며 FBW 오버헤드와 비교: ADIRS · EXT LT · FUEL · AIR COND · ELEC · HYD · SIGNS · APU 칸 위치와 칸 안 순서 | | 틀린 칸 이름과 실제 위치 |
 | 21-4 | 앞쪽 위치 ★ | COCKPIT PREP · ENGINE START · TAKEOFF: EFIS · FCU · 페데스탈(ENG MASTER · MODE · 파킹 브레이크 · 트림) · AUTO BRK · ECAM 버튼 | | |
-| 21-5 | flyPad ★ | FUEL & LOAD · POWER UP · BEFORE START의 flyPad 줄: Dashboard → Load From simBrief, Ground → Services · Fuel · Payload · Pushback, Quick Controls → Align ADIRS가 실제 메뉴와 같은지 | | 다른 이름 (FBW 버전) |
+| 21-5 | flyPad ★ | FUEL & LOAD · POWER UP · BEFORE START의 flyPad 줄: Dashboard → Import SimBrief Data, Ground → Services(Ground Power Unit · Wheel Chocks) · Fuel · Payload · Pushback, Quick Controls → Align ADIRS가 실제 메뉴와 같은지 | | 다른 이름 (FBW 버전) |
 | 21-6 | 기본 A320 | 연료 · 승객은 툴바 → 무게 및 균형, 지상 전원 · 푸시백은 ATC 창, .PLN은 월드맵 그림 | | ATC 메뉴 줄 이름은 어림값 |
 | 21-7 | 다른 기체 기종 줄 | 기본 A320에서 '생략 가능' 줄도 ? 그림은 나옴 | | |
 | 21-8 | Cessna 172 / 152 ★ | 키 · MASTER · AVIONICS · 스위치 줄 · PARK BRAKE · 스로틀 · 믹스처 · CARB HEAT · 플랩 · 트림 · 연료 선택 위치가 실제와 맞는지 (G1000 · 클래식 · 152 각각) | | 다른 자리에 있는 것 |
+
+## 22. SimBridge 자동 실행 (2026-12-24)
+
+FBW 기체를 탈 때 브리지가 SimBridge를 직접 켜는지 본다. 브리지 콘솔의 `[simbridge]` 줄을 같이 본다.
+
+| # | 확인 | 기대 결과 | 결과 | 메모 |
+|---|---|---|---|---|
+| 22-1 | SimBridge 끈 채로 FBW 로드 ★ | 15초 안에 콘솔에 `SimBridge가 꺼져 있어 켭니다 (1/3): …fbw-simbridge.exe`, 곧 `SimBridge 접속됨`. MCDU 탭에 화면이 뜸. 창은 뜨지 않고 트레이에만 | | 실행 파일 경로 복사 |
+| 22-2 | 실행 파일을 못 찾을 때 | 콘솔에 `실행 파일을 찾지 못해…` 한 번. 이때 `start-efb.bat --simbridge-exe="경로"`로 켜지는지 | | 실제 설치 경로 |
+| 22-3 | 기본 A320 · Cessna | SimBridge를 켜지 않음 (콘솔에 켭니다 줄 없음) | | |
+| 22-4 | 비행 중 SimBridge 종료 | 작업 관리자에서 끄면 15초~1분 30초 안에 다시 켜짐 | | |
+| 22-5 | 이미 켜져 있을 때 | 두 번 켜지 않음 (켭니다 줄 없음, SimBridge 창이 둘이 되지 않음) | | |
+| 22-6 | 끄기 옵션 | `start-efb.bat --no-simbridge-start`면 켜지 않음 | | |
+
+## 23. CHECKLIST 위치 안내 · FS2020 화면 (2026-12-24)
+
+A320 체크리스트의 ? 창이 찍은 화면으로 뜨는지, 동그라미가 실제 스위치 위에 있는지 본다. FBW와 기본 A320 둘 다.
+
+| # | 확인 | 기대 결과 | 결과 | 메모 |
+|---|---|---|---|---|
+| 23-1 | 화면이 뜨는지 | ① 패널 전체 화면에 주황 네모, ② 확대 화면에 주황 동그라미. 태블릿에서 화면이 바로 뜨고 흐리지 않음 | | 느리면 메모 |
+| 23-2 | 오버헤드 ★ | OVERHEAD SCAN 전체를 다음 줄로 넘기며 동그라미 자리 확인 | | 어긋난 줄 이름 |
+| 23-3 | 앞쪽 ★ | COCKPIT PREP · ENGINE START · TAKEOFF · LANDING: EFIS · FCU · AUTO BRK · 기어 · 페데스탈 · MCDU | | |
+| 23-4 | flyPad (FBW) | FUEL & LOAD · POWER UP: Dashboard → Import SimBrief Data, Ground → Services · Fuel · Payload 화면과 1 → 2 순서 번호 | | |
+| 23-5 | 그림 그대로인 줄 | 기본 A320 연료 · 승객(툴바), ATC 줄, 푸시백(FBW), 브레이크 · 사이드스틱, Cessna 전체는 예전 그림 | | |
+| 23-6 | 밝기 | 화면이 너무 어둡거나 밝지 않은지 | | |
+

@@ -31,6 +31,12 @@
   - 창: ① 어느 패널(오버헤드 · 조종석 앞쪽 · 시뮬레이터 화면 전체에서 주황 칸) + ② 그 안에서(스위치를 주황 테두리, 다음에 누를 곳은 파란 점선 2) + 한 줄 설명, 이전 줄 · 다음 줄
   - Cessna 172는 시안에서 빠졌다가 사용자 요청("Cesna도 해주면 좋을 듯..", 2026-12-21)으로 같은 화면 · 같은 그림 방식으로 추가 (152도 같은 체크리스트 · 그림)
   - **승인 (2026-12-21)**. 수정 요청 없음 ("시작해주세요")
+- CHECKLIST 위치 안내 · 실제 사진 시안 (2026-12-24): https://claude.ai/artifact/PoNRtS9cjDn1c4vGoScA3z
+  - 사용자 요청: "이미지를 실제 기체 이미지를 쓰는게 좋겠네요 알아보기가 힘들어요" → 사진 출처는 위키미디어 공용(CC 라이선스) 선택
+  - 시안: 같은 창에 ① 사진 전체 + 주황 네모, ② 같은 사진 확대 + 주황 동그라미, 아래 출처 한 줄. 사진 6~7장(A319 오버헤드, A320 오버헤드, A321 정면, A318 페데스탈, A320 스로틀, MCDU, Cessna 172SP G1000). flyPad · 툴바 · ATC 창 · EFB · 사이드스틱 · Cessna 바닥 · 외부는 지금 그림 유지
+  - 사용자 의견: "flight simulator 패널 화면이면 더 좋겠는데.." → 사용자가 FBW A32NX 화면 13장을 직접 찍어 줌(오버헤드 2, 글레어실드, 기장 쪽 · 가운데 계기판, MCDU·ECAM, 페데스탈 앞 · 뒤, 뒤쪽 오버헤드, flyPad 4). 시안을 이 화면으로 바꿈. 원본은 `/data/dev/fs/data/fs-screens/fbw/`. Cessna · 기본 A320 툴바 · ATC 창은 그림 유지, 필요하면 따로 요청
+  - 화면에서 확인: flyPad Dashboard 버튼은 "Import SimBrief Data", 바퀴 쵸크는 Ground › Services의 "Wheel Chocks" (안내 글 고칠 것)
+  - **승인 (2026-12-24)**. 수정 요청 없음 ("승인합니다"). 찍은 화면도 GitHub 저장소에 같이 올리기로 함
 
 ## 목표
 남는 태블릿을 조종석 옆 보조 화면 겸 터치 조작판으로 쓴다.
@@ -76,11 +82,13 @@
 | `start-efb.bat --mock` / `--port=9000` | 배치 파일에 옵션 전달 |
 | `--navdb=경로` | Little Navmap DB 위치 지정 (기본: `%APPDATA%` 위치, 없으면 프로젝트 안 또는 옆의 `data/` 폴더) |
 | `--simbridge=주소:포트` | FBW SimBridge 위치 (기본 `127.0.0.1:8380`, 환경 변수 `SIMBRIDGE`도 가능) |
+| `--simbridge-exe=경로` | SimBridge 실행 파일 직접 지정 (기본: FlyByWire Installer 설정이나 Community 폴더에서 `flybywire-externaltools-simbridge\fbw-simbridge.exe`를 찾음. 환경 변수 `SIMBRIDGE_EXE`도 가능) |
+| `--no-simbridge-start` | SimBridge 자동 실행 끄기 (환경 변수 `SIMBRIDGE_START=0`도 가능) |
 | 주소 끝에 `#fcu` | 해당 탭으로 시작 (`#flight`, `#route`, `#prep`, `#mcdu`, `#checklist`). `#voice`는 음성 설정 패널을 연 채로 시작 |
 
 ### MCDU 탭 준비
 - **MobiFlight WASM 모듈**이 필요하다. Community 폴더에 `mobiflight-event-module`이 있으면 된다. MobiFlight Connector를 설치·업데이트할 때 같이 깔린다. 없으면 Connector의 Extras 메뉴에서 WASM 모듈을 설치한다. Connector 프로그램은 켜 둘 필요가 없고, 켜 둬도 충돌하지 않는다(채널을 따로 쓴다).
-- **FBW SimBridge**(선택): FlyByWire Installer → SimBridge에서 설치하고 켜 둔다. 켜져 있으면 FBW MCDU 화면이 태블릿에 보이고, 출발·항로·도착까지 화면을 읽으며 자동으로 넣는다. 없으면 INIT A, INIT B, PERF만 자동, 경로는 키패드로 넣는다.
+- **FBW SimBridge**(선택): FlyByWire Installer → SimBridge에서 설치한다. FBW 기체를 타면 브리지가 SimBridge가 꺼져 있는지 15초마다 보고, 꺼져 있으면 직접 켠다(설치 프로그램과 같은 `--hide` 옵션, 같은 PC 주소일 때만, 90초 간격 최대 3번). 실행 파일을 못 찾으면 콘솔에 안내가 뜨고, 그때는 직접 켜거나 `--simbridge-exe=경로`로 지정한다. 켜져 있으면 FBW MCDU 화면이 태블릿에 보이고, 출발·항로·도착까지 화면을 읽으며 자동으로 넣는다. 없으면 INIT A, INIT B, PERF만 자동, 경로는 키패드로 넣는다.
 - 기본 A320은 MCDU 화면을 밖에서 읽을 수 없다. 경로는 월드맵에서 `.PLN`을 불러오고(체크리스트 POWER UP), MCDU 탭은 INIT(편명·CI·순항고도)과 PERF만 넣는다.
 
 | 상황 | 키 전달 | 화면 | 자동 입력 |
@@ -112,6 +120,7 @@ src/
   server/voice/                콜아웃 판단(callouts.ts), 설정 저장(settings.ts), 게임 PC 음성(pc-speaker.ts)
   server/mcdu/service.ts       MCDU 자동 입력 단계와 실행 (화면 읽기 / 고정 위치), 키 전달 경로 선택
   server/mcdu/simbridge.ts     FBW SimBridge 원격 MCDU 웹소켓 (화면 받기, 키 보내기)
+  server/mcdu/simbridge-launcher.ts  SimBridge가 꺼져 있으면 켜기 (FBW일 때만, 실행 파일 찾기)
   server/mcdu/fake-fbw.ts      모의 모드(--mock=fbw)용 가짜 FBW MCDU (자동 입력 시험용)
   server/sim/mobiflight.ts     MobiFlight WASM 모듈 client data (계산기 코드로 H 이벤트 실행)
   server/sim/simconnect-source.ts  SimConnect 연결, 비행 데이터 구독
@@ -121,6 +130,7 @@ src/
     map.ts                     MAP 탭 (Leaflet + OpenTopoMap, 경로·주변 공항/VOR·내 항공기, 진행 방향 위)
     checklist.ts, checklists.ts  CHECKLIST 탭과 체크리스트 내용 (A320 FLOWS 18단계, 기체별 줄·자동 체크 조건 / Cessna 172)
     locator.ts, locator-data.ts  체크리스트 ? 위치 안내 창과 도식 데이터 (패널 부품 좌표 · 위치 · 줄 이름 연결)
+    locator-photos.ts          A320 위치의 FS2020 화면 좌표 (화면 파일은 public/shots/)
     route.ts                   ROUTE 탭
     prep.ts                    체크리스트 카드 (연료 계획·실제 무게, MCDU 상태, V속도). 옛 PREP 탭
     setup.ts                   옛 PREP 입력 순서 (지금은 tons()만 씀)
@@ -146,6 +156,8 @@ src/
 - [~] PREP 연료·무게 (SimBrief 없이): FUEL PLAN(승객·화물·대체 공항·추가 연료 → TRIP·비상 5%·최종 예비 30분·TAXI·BLOCK, A320neo 근사) + IN SIM(`TOTAL WEIGHT`·`FUEL TOTAL QUANTITY WEIGHT`로 탑재 연료·ZFW·TOW, 계획과 비교, 이륙 후에는 이륙 전 값 유지). V속도 근사값과 MCDU INIT B·PERF 자동 입력이 이 값을 씀. 공용 계산 `src/shared/fuel.ts`. 시안 승인 (2026-12-19). 모의 데이터로 검증, 실기 테스트 대기 (TESTING.md 19장)
 - [~] CHECKLIST v3 (에어버스 전체 절차): 18단계(POWER UP → OVERHEAD SCAN → FUEL & LOAD → FMS PREP → COCKPIT PREP → BEFORE START → ENGINE START → … → TAKEOFF 조작 → … → LANDING 구성 → … → SECURING). FBW·기본 A320 한 흐름에 기체별 줄(flyPad / 툴바), 기본 기체 '생략 가능' 줄은 진행에서 뺌. FBW L:Var 35개(`FBW_SWITCH_VARS`, FBW일 때만 따로 요청)로 펌프·ADIRS·PACK·BLEED·HYD·조명·자동 브레이크·AP·TCAS 자동 체크. 이륙 속도(100kt·V1·VR)·MCDU 단계별 상태·탑재 연료/TOW도 자동. '지금 할 것' 강조. PREP 탭 없앰 → 카드(FUEL & LOAD, FMS PREP, TAKEOFF)로 이동, 탭 5개. 시안 승인 (2026-12-19). 모의 비행(FBW·기본 A320)으로 검증, 실기 테스트 대기 (TESTING.md 20장)
 - [~] CHECKLIST 위치 안내(?): A320 체크리스트 모든 줄 오른쪽에 ? 버튼 → 떠 있는 창에 전체 지도(오버헤드 · 조종석 앞쪽 · 시뮬레이터 화면) + 세부 도식 26장(오버헤드 12 · 앞쪽 10 · flyPad · 툴바 · 월드맵 · EFB 카드), 위치 98곳. Cessna 172/152: 조종석 지도 1장 + 세부 8장(스위치 패널 · 출력 레버 · 비행 계기 · 엔진 계기 · 무전기 · 바닥 · 조종간 · 밖), 위치 27곳(G1000 · 클래식 차이는 설명 글로). 그림은 `src/web/locator-data.ts`의 부품 좌표로 그림(사진 아님). flyPad 메뉴 이름은 docs.flybywiresim.com flyPadOS 3 문서 기준으로 맞추고 체크리스트 안내 글도 고침. 시안 승인 (2026-12-21). 모의 비행(FBW·기본 A320)으로 검증, 실기 테스트 대기 (TESTING.md 21장)
+- [~] CHECKLIST 위치 안내 · FS2020 화면 (2026-12-24): 사용자가 FBW A32NX에서 찍은 화면 12장(`src/web/public/shots/`, 1.35배 밝게 보정)으로 A320 위치 86곳을 바꿈. ① 패널 전체 화면에 주황 네모, ② 확대 화면에 주황 · 파란 동그라미(1 → 2 순서). 좌표는 `src/web/locator-photos.ts`. 그림 그대로인 곳 12곳: ADIRS 정렬, 브레이크 · 사이드스틱, flyPad Pushback, 기본 A320 툴바 · ATC 창 · 월드맵, EFB 카드. Cessna는 그림 그대로. 화면을 보고 flyPad 안내 글을 고침(Import SimBrief Data, Wheel Chocks는 Services). 모의 비행(FBW · 기본 A320)으로 확인, 실기 테스트 대기 (TESTING.md 23장)
+- [~] SimBridge 자동 실행 (2026-12-24): FBW 기체일 때 꺼져 있으면 브리지가 켠다. 실행 파일은 FlyByWire Installer 설정·UserCfg.opt의 Community 폴더에서 찾는다. 가짜 설치 폴더로 찾기·켜기·다른 PC 주소 건너뛰기 확인. 실기 테스트 대기 (TESTING.md 22장)
 - [x] CHECKLIST v2 → v3로 대체: 기본 A320 13단계(COLD & DARK ~ SECURING) 스위치 단위, 표준 SimVar 19개로 자동 체크(현재 목록에서 맞으면 체크해 두고 유지), MCDU 자동 입력 완료 연동, 남은 것만 보기. FBW는 기어·플랩·스포일러·엔진·MCDU만 자동, Cessna는 기존 목록(수동). 시안 승인 (2026-12-19). 모의 비행으로 자동 체크·풀기·리셋·스크롤 유지 검증 (2026-12-19), 실기 테스트 대기 (TESTING.md 18장)
 - [~] MCDU 탭: 시안 승인 (2026-12-18). 자동 입력 6단계(INIT A / 출발 / 항로 / 도착 / INIT B / PERF) + 터치 키패드. FBW 페이지 배치와 SimBridge 메시지 형식은 FBW·SimBridge 소스로 확인. 모의 FBW MCDU로 6단계 전체, 오류 후 계속, 화면 없는 경우(기본 A320 / SimBridge 없는 FBW) 키 순서 검증 (2026-12-18). 실기 테스트 대기 (TESTING.md 17장)
 - [~] M5 ROUTE: FS2020 항법 데이터(Little Navmap DB)로 경로 계산, SimBrief는 연료·CI·대체 공항만, 위치 기준 진행 표시, FLIGHT 탭 NEXT WPT/DESTINATION: 모의 데이터로 검증 (2026-11-07), 실기 테스트 대기 (TESTING.md 12장)

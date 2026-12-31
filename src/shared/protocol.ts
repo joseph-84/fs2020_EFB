@@ -72,6 +72,7 @@ export type Command =
   | { name: 'atc.reply'; id: number }      // 복창 또는 조종사가 먼저 부르기 (id = 화면에 보이던 버튼)
   | { name: 'atc.unable'; id: number }
   | { name: 'atc.repeat' }                 // 다시 듣기
+  | { name: 'atc.listen'; on: boolean }    // 누르는 동안 게임 PC 마이크로 듣기
   | { name: 'atc.tune' }                   // COM1·스쿼크 다시 맞추기
   | { name: 'atc.request'; kind: AtcRequestKind; value?: string };
 
@@ -282,6 +283,35 @@ export interface AtcRequestItem {
   options: Array<{ value: string; label: string }>;   // 비어 있으면 바로 요청
 }
 
+// 공항 유도로 지도 (/api/map/taxi?icao=)
+export interface TaxiMap {
+  icao: string;
+  paths: number[][];               // [위도, 경도, 위도, 경도]
+  runways: Array<{ ids: [string, string]; a: [number, number]; b: [number, number]; width: number }>;   // width: m
+}
+
+// 관제가 지시한 택시 경로. 거리는 출발점부터 m
+export interface TaxiRoute {
+  icao: string;
+  kind: 'runway' | 'parking';
+  from: string | null;             // 서 있던 주기장
+  to: string;
+  via: Array<{ name: string; from: number; to: number }>;
+  pts: Array<[number, number]>;
+  dist: number;
+  holds: Array<{ runway: string; ends: [string, string]; at: number; pos: [number, number] }>;   // 건너기 전에 멈출 활주로
+}
+
+// 말로 복창하기
+export interface AtcVoice {
+  available: boolean;
+  note: string | null;             // 쓸 수 없는 이유
+  listening: boolean;
+  heard: string | null;            // 지금 지시에 대해 마지막으로 들은 말
+  message: string | null;
+  items: Array<{ label: string; state: 'wait' | 'ok' | 'wrong'; heard: string | null }>;
+}
+
 export interface AtcState {
   ready: boolean;                 // 경로와 항법 데이터가 있어 관제를 쓸 수 있음
   message: string | null;         // 쓸 수 없는 이유, 요청 실패 이유
@@ -292,8 +322,8 @@ export interface AtcState {
   freq: string;
   next: string | null;
   log: Array<{ who: string; text: string; mine: boolean }>;   // 오래된 것부터
-  // 관제 지시(응답 대기). warn = 고도 이탈
-  call: { en: string; ko: string; warn: boolean } | null;
+  // 관제 지시(응답 대기). warn = 고도 이탈 또는 틀린 복창
+  call: { en: string; ko: string; warn: 'altitude' | 'readback' | null } | null;
   // 조종사 차례이거나 기다리는 중일 때 안내
   idle: { title: string; note: string } | null;
   button: { id: number; label: string; say: string } | null;
@@ -308,6 +338,8 @@ export interface AtcState {
     qnh: number | null;
   };
   transAlt: number;
+  taxi: { route: TaxiRoute; crossed: number; runway: string } | null;   // crossed: 횡단 허가를 받은 활주로 수
+  voice: AtcVoice;
   // 시뮬레이터 실제값과 비교. null = 아직 읽지 못함
   radio: { com: boolean | null; squawk: boolean | null; qnh: number | null };
 }

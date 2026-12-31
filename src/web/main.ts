@@ -273,6 +273,7 @@ function connect(): void {
       checklist.setMcdu(steps.length ? Object.fromEntries(steps.map((st) => [st.id, st.state])) : null);
     } else if (msg.type === 'atc') {
       atc.update(msg.data);
+      map.setTaxi(msg.data.taxi);
     } else if (msg.type === 'switches') {
       checklist.setSwitches(msg.data);
       prep.setSimLoad(msg.load);

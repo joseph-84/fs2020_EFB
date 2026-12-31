@@ -64,6 +64,12 @@ FS2020 PC에서 브리지 서버(Node + SimConnect)를 켜고, 같은 LAN의 태
   - 1차 제외: 마이크 음성 인식, 레이더 벡터, 항공기 간격 분리, 상세 택시 경로
   - **승인 (2026-12-31)**. 수정 요청 없음 ("승인, 개발 시작")
   - 시안과 다른 점: 이륙 허가 전에 '이륙 준비 완료' 버튼, 접근 관제가 한 번 더 내리는 강하 지시(STAR 마지막 고도 제한)를 추가. 실제 값이 다르면 'COM1 · 스쿼크 다시 맞추기' 버튼이 나옴
+- ATC 음성 복창 · 상세 택시 경로 시안 (2026-12-31): 위 ATC 시안 문서의 6~9번 화면
+  - 사용자 요청: "1, 4는 넣고싶어요" (1차 범위에서 뺀 마이크 음성 인식, 상세 택시 경로)
+  - 음성: 태블릿 버튼을 누르는 동안 게임 PC 마이크로 듣는다 (태블릿 브라우저는 http에서 마이크를 못 쓴다). Windows 내장 영어 인식으로 핵심 값만 비교하고, 복창 버튼은 그대로 둔다
+  - 택시: Little Navmap DB의 유도로 연결로 주기장 ↔ 활주로 경로 계산. 다른 활주로를 건너기 전에는 정지 지시와 횡단 허가
+  - **승인 (2026-12-31)**. 수정 요청 없음 ("승인, 둘 다 개발")
+  - 시안과 다른 점: MAP 탭 택시 지도에 '일반 지도' / '택시 지도' 전환 버튼 추가, 택시 카드에 남은 거리 표시. 활주로 앞에서 자동으로 부르지 않을 때 누르는 '○○ 앞 도착' 버튼 추가
 
 ## 목표
 남는 태블릿을 조종석 옆 보조 화면 겸 터치 조작판으로 쓴다.
@@ -80,7 +86,7 @@ FS2020 PC에서 브리지 서버(Node + SimConnect)를 켜고, 같은 LAN의 태
 - 경로: Little Navmap DB로 SID · 항로 · STAR · 접근 계산, MSFS `.PLN` 저장, 지도에 표시
 - MCDU 자동 입력(INIT A · 출발 · 항로 · 도착 · INIT B · PERF)과 터치 키패드 (MobiFlight WASM, FBW는 SimBridge)
 - 체크리스트: 에어버스 절차 18단계(기본 A320 · FBW), Cessna 172/152. 줄마다 스위치 위치 안내
-- ATC: ROUTE 경로로 진행하는 버튼 응답형 IFR 관제 (허가 → 푸시백 · 택시 → 이륙 → 출발 · 항로 → 강하 · 접근 → 착륙). 고도 이탈 경고, 고도 · 직행 · 활주로 변경 · 회항 · 복행 · IFR 취소 요청
+- ATC: ROUTE 경로로 진행하는 버튼 응답형 IFR 관제 (허가 → 푸시백 · 택시 → 이륙 → 출발 · 항로 → 강하 · 접근 → 착륙). 고도 이탈 경고, 고도 · 직행 · 활주로 변경 · 회항 · 복행 · IFR 취소 요청. 유도로 이름까지 나오는 택시 경로와 지도, 마이크로 말하는 영어 복창
 - 음성 콜아웃과 체크리스트 음성 진행 (게임 PC 스피커)
 
 ## 설계 원칙
@@ -110,6 +116,7 @@ FS2020 PC에서 브리지 서버(Node + SimConnect)를 켜고, 같은 LAN의 태
 | `node dist/server/index.js --mock=cessna` | 모의 기체 지정: `a320` / `fbw` / `cessna` / `c152` |
 | `npm run dev:server` + `npm run dev:web` | 개발 모드 (웹 UI는 :5173, 자동 새로고침) |
 | `--mock --mock-flight=route` | 모의 비행이 ROUTE 경로와 관제 허가, FCU 고도를 따라간다 (ATC 확인용, 경로를 먼저 불러올 것). `--mock-speed=40`으로 배속 (기본 15). 40을 넘기면 접근 · 착륙 허가가 나오기 전에 착륙해 버리므로 접근까지 볼 때는 15로 |
+| `--mock --mock-voice=slip` | 모의 음성 인식이 첫 복창의 스쿼크 끝 두 자리를 바꿔 듣는다 (틀린 복창 확인용). 옵션이 없으면 화면 문장을 그대로 들은 것으로 친다 |
 | `start-efb.bat --mock` / `--port=9000` | 배치 파일에 옵션 전달 |
 | `--navdb=경로` | Little Navmap DB 위치 지정 (기본: `%APPDATA%` 위치, 없으면 프로젝트 안 또는 옆의 `data/` 폴더) |
 | `--simbridge=주소:포트` | FBW SimBridge 위치 (기본 `127.0.0.1:8380`, 환경 변수 `SIMBRIDGE`도 가능) |
@@ -130,7 +137,9 @@ FS2020 PC에서 브리지 서버(Node + SimConnect)를 켜고, 같은 LAN의 태
 
 ### ATC 탭 쓰는 법
 - ROUTE에서 경로를 불러오고 월드맵에서는 출발 공항만 찍어 시작한다. ATC 탭에서 "IFR 허가 요청"을 누르면 시작된다. 비행 중에 시작하면 "관제 이어받기"로 지금 위치부터 받는다.
-- **기본 ATC와 별개다.** 기본 ATC 창은 이 관제를 모르므로 쓰지 않는다. AI 항공기와의 간격, 레이더 벡터, 상세 택시 경로는 없다.
+- **기본 ATC와 별개다.** 기본 ATC 창은 이 관제를 모르므로 쓰지 않는다. AI 항공기와의 간격, 레이더 벡터는 없다.
+- **택시 경로**: 지금 위치에서 활주로까지, 착륙 후에는 게이트까지 유도로 이름으로 지시하고 ATC · MAP 탭에 지도로 보여 준다. 다른 활주로를 건너야 하면 그 앞에서 멈추고 횡단 허가를 복창한 뒤 건넌다. DB에 유도로 이름이나 연결이 없는 공항은 이름 없이 "정지 위치까지 택시"로 지시한다. 실제 공항 차트의 일방통행이나 폐쇄 유도로는 모른다.
+- **말로 복창**: 하늘색 마이크 버튼을 누르고 있는 동안 영어로 말하고 뗀다. 활주로 · 고도 · 스쿼크 · 주파수 같은 핵심 값만 비교하고, 틀리거나 빠진 값만 다시 묻는다. "unable", "say again"도 된다. 마이크는 태블릿이 아니라 **게임 PC**의 기본 녹음 장치를 쓴다. Windows에 영어 음성 인식이 없으면 버튼이 꺼지고 이유가 나온다 (설정 > 시간 및 언어 > 언어에서 영어(미국)를 음성 포함으로 추가). 복창 버튼은 언제나 쓸 수 있다.
 - 복창하면 COM1과 스쿼크를 자동으로 맞춘다. FCU 고도는 직접 돌린다.
 - 관제 음성은 VOICE가 켜져 있을 때 게임 PC에서 난다. 편명은 SimBrief 값, 없으면 HL7201.
 - 응답하지 않아도 비행이 다음 단계로 가면 관제가 따라온다. 단, 이륙 직후 출발 관제로 옮기라는 호출에 응답하지 않으면 상승 허가가 나오지 않고 강하 시점까지 기다린다.
@@ -157,11 +166,13 @@ src/
   server/route/plan.ts         SimBrief OFP + 활주로 선택(SimBrief/METAR) + 경로 조립
   server/route/tracker.ts      위치 기준 다음 지점·남은 거리
   server/route/pln.ts          MSFS .PLN 생성·저장
+  server/route/taxi.ts         유도로 연결로 택시 경로 계산 (활주로 횡단 위치, 게이트, 유도로 이름)
   server/atc/service.ts        관제 진행 (단계, 지시 · 복창, 고도 이탈, 조종사 요청)
   server/atc/stations.ts       경로에서 만나는 관제석과 주파수 고르기
   server/atc/phrases.ts        관제 영어 → 음성용 문장
+  server/atc/readback.ts       말로 한 복창에서 핵심 값 비교, 인식기에 줄 낱말
   server/sim/mock-route.ts     관제 확인용 모의 비행 (--mock-flight=route)
-  server/voice/                콜아웃 판단(callouts.ts), 설정 저장(settings.ts), 게임 PC 음성(pc-speaker.ts)
+  server/voice/                콜아웃 판단(callouts.ts), 설정 저장(settings.ts), 게임 PC 음성(pc-speaker.ts), 마이크 인식(recognizer.ts, System.Speech)
   server/mcdu/service.ts       MCDU 자동 입력 단계와 실행 (화면 읽기 / 고정 위치), 키 전달 경로 선택
   server/mcdu/simbridge.ts     FBW SimBridge 원격 MCDU 웹소켓 (화면 받기, 키 보내기)
   server/mcdu/simbridge-launcher.ts  SimBridge가 꺼져 있으면 켜기 (FBW일 때만, 실행 파일 찾기)
@@ -179,6 +190,7 @@ src/
     route.ts                   ROUTE 탭
     prep.ts                    체크리스트 카드 (연료 계획·실제 무게, MCDU 상태, V속도). 옛 PREP 탭
     setup.ts                   옛 PREP 입력 순서 (지금은 tons()만 씀)
+    taxi-chart.ts              유도로 지도 (ATC · MAP 탭 공용)
     atc.ts                     ATC 탭과 다른 탭 위의 호출 띠
     mcdu.ts                    MCDU 탭 (자동 입력 단계, 터치 키패드, FBW 화면)
     voice.ts                   음성 콜아웃 설정 패널
@@ -207,6 +219,7 @@ src/
 - [x] CHECKLIST v2 → v3로 대체: 기본 A320 13단계(COLD & DARK ~ SECURING) 스위치 단위, 표준 SimVar 19개로 자동 체크(현재 목록에서 맞으면 체크해 두고 유지), MCDU 자동 입력 완료 연동, 남은 것만 보기. FBW는 기어·플랩·스포일러·엔진·MCDU만 자동, Cessna는 기존 목록(수동). 시안 승인 (2026-12-19). 모의 비행으로 자동 체크·풀기·리셋·스크롤 유지 검증 (2026-12-19), 실기 테스트 대기 (TESTING.md 18장)
 - [~] MCDU 탭: 시안 승인 (2026-12-18). 자동 입력 6단계(INIT A / 출발 / 항로 / 도착 / INIT B / PERF) + 터치 키패드. FBW 페이지 배치와 SimBridge 메시지 형식은 FBW·SimBridge 소스로 확인. 모의 FBW MCDU로 6단계 전체, 오류 후 계속, 화면 없는 경우(기본 A320 / SimBridge 없는 FBW) 키 순서 검증 (2026-12-18). 실기 테스트 대기 (TESTING.md 17장)
 - [~] ATC 탭: 버튼 응답형 IFR 관제. 시안 승인 (2026-12-31). 모의 비행(RKSS → RKPC)으로 허가부터 주기장까지, 고도 이탈, 따를 수 없음, 무응답, 고도 · 직행 · 활주로 변경 · 회항 · 복행 · IFR 취소 · 이어받기 확인. COM1 · 스쿼크 설정과 음성은 실기 테스트 대기 (TESTING.md 24장)
+- [~] ATC 택시 경로 · 음성 복창: 시안 승인 (2026-12-31). 모의 비행으로 유도로 지시, 활주로 횡단, 게이트까지 택시, 틀린 복창 다시 묻기 확인. **마이크 인식(Windows System.Speech)은 개발 환경에서 실행하지 못했으므로** 실기 확인 필요 (TESTING.md 25장)
 - [~] M5 ROUTE: FS2020 항법 데이터(Little Navmap DB)로 경로 계산, SimBrief는 연료·CI·대체 공항만, 위치 기준 진행 표시, FLIGHT 탭 NEXT WPT/DESTINATION: 모의 데이터로 검증 (2026-11-07), 실기 테스트 대기 (TESTING.md 12장)
 
 ## 라이선스

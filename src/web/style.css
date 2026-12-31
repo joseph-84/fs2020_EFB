@@ -889,7 +889,7 @@ tr[data-state="next"] .route-ident__tag { font-weight: 700; color: var(--bg); ba
 .atc-now__ko[data-kind="warn"] { color: var(--amber); }
 .atc-answer { flex-shrink: 0; padding: 18px 20px; gap: 12px; }
 .atc-main {
-  min-height: 104px; border: none; border-radius: 14px; background: var(--amber); color: var(--bg); padding: 12px 24px;
+  flex: 1; min-width: 0; min-height: 104px; border: none; border-radius: 14px; background: var(--amber); color: var(--bg); padding: 12px 24px;
   display: flex; flex-direction: column; justify-content: center; gap: 6px; text-align: left;
 }
 .atc-main:disabled { background: var(--raised); color: var(--muted); cursor: default; filter: none; }
@@ -930,3 +930,60 @@ tr[data-state="next"] .route-ident__tag { font-weight: 700; color: var(--bg); ba
 .atc-call:not([hidden]) ~ .content .mcdu-pad { padding: 10px 18px; gap: 8px; }
 .atc-call:not([hidden]) ~ .content .mcdu-fkeys, .atc-call:not([hidden]) ~ .content .mcdu-digits, .atc-call:not([hidden]) ~ .content .mcdu-alpha { gap: 4px; }
 .atc-call:not([hidden]) ~ .content .mcdu-key { height: 35px; }
+
+/* 말로 복창하기 (디자인 시안 승인 2026-12-31) */
+.atc-mainrow { display: flex; gap: 12px; }
+.atc-ptt, .atc-call__ptt { border: 1px solid var(--cyan); background: #10202B; color: var(--cyan); touch-action: none; user-select: none; -webkit-user-select: none; }
+.atc-ptt { width: 270px; flex-shrink: 0; border-radius: 14px; padding: 12px 20px; display: flex; align-items: center; gap: 14px; text-align: left; }
+.atc-ptt svg, .atc-call__ptt svg { width: 30px; height: 30px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.atc-ptt[aria-pressed="true"], .atc-call__ptt[aria-pressed="true"] { background: var(--cyan); color: var(--bg); }
+.atc-ptt:disabled { opacity: 0.45; cursor: default; filter: none; }
+.atc-ptt__text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.atc-ptt__label { font-size: 21px; font-weight: 700; }
+.atc-ptt__sub { font-size: 15px; line-height: 1.3; }
+.atc-call__ptt { width: 76px; height: 68px; flex-shrink: 0; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
+.atc-call__ptt[hidden] { display: none; }
+.atc-heard { display: flex; flex-direction: column; gap: 10px; }
+.atc-heard__text { display: flex; gap: 12px; font-size: 17px; line-height: 1.4; color: #C9CED8; }
+.atc-heard__text > span:last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.atc-heard__who { flex-shrink: 0; font-weight: 700; color: var(--cyan); }
+.atc-heard[data-kind="bad"] .atc-heard__who { color: var(--red); }
+.atc-heard__msg { color: var(--amber); font-weight: 700; }
+.atc-heard__chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.atc-chip { font-size: 16px; font-weight: 700; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--muted); color: var(--muted); white-space: nowrap; }
+.atc-chip[data-state="ok"] { border-color: var(--green); color: var(--green); }
+.atc-chip[data-state="wrong"] { border-color: var(--red); color: var(--red); }
+
+/* 유도로 지도 (디자인 시안 승인 2026-12-31) */
+.taxi-chart { display: block; background: var(--bg); touch-action: none; }
+.taxi-way { fill: none; stroke: #2B3340; stroke-linecap: round; }
+.taxi-strip { fill: none; stroke: #3E4757; }
+.taxi-center { fill: none; stroke: var(--muted); stroke-width: 1.5px; stroke-dasharray: 14 12; vector-effect: non-scaling-stroke; }
+.taxi-route { fill: none; stroke: #FF4FC3; stroke-width: 7px; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.taxi-route--done { stroke: #7A3568; stroke-width: 6px; }
+.taxi-plane { fill: var(--text, #E7EAF0); stroke: var(--bg); stroke-width: 2; }
+.taxi-hold { fill: var(--bg); stroke: var(--red); stroke-width: 5; }
+.taxi-tag text { font-family: 'B612 Mono', monospace; font-size: 17px; font-weight: 700; fill: #E7EAF0; }
+.taxi-tag rect { fill: var(--raised); }
+.taxi-tag--rwy rect { fill: #B3261E; }
+.taxi-tag--way rect, .taxi-tag--goal rect { fill: var(--amber); }
+.taxi-tag--way text, .taxi-tag--goal text { fill: var(--bg); }
+.atc-log .taxi-chart { display: none; width: 100%; flex: 1 1 0; min-height: 80px; border-bottom: 1px solid var(--border); }
+.atc-log[data-taxi="true"] { padding: 0 0 20px; }
+.atc-log[data-taxi="true"] .taxi-chart { display: block; }
+.atc-log[data-taxi="true"] .atc-past { display: none; }
+.atc-log[data-taxi="true"] .atc-now { border-top: none; padding: 0 24px; gap: 8px; flex-shrink: 0; }
+.atc-log[data-taxi="true"] .atc-now__en { font-size: 24px; }
+.atc-log[data-taxi="true"] .atc-now__ko { font-size: 17px; }
+.map-taxi { position: absolute; inset: 0; z-index: 1100; background: var(--bg); }
+.map-taxi[hidden], .map-tool[hidden] { display: none; }
+.map-taxi .taxi-chart { width: 100%; height: 100%; }
+.map-taxi__card { position: absolute; left: 20px; top: 20px; width: 320px; padding: 20px 22px; border-radius: 14px; background: rgba(16, 20, 27, 0.96); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 12px; }
+.map-taxi__title { font-size: 20px; font-weight: 700; }
+.map-taxi__via { display: flex; flex-wrap: wrap; gap: 8px; font-size: 20px; font-weight: 700; }
+.map-taxi__chip { border-radius: 6px; padding: 4px 11px; background: var(--amber); color: var(--bg); }
+.map-taxi__chip[data-state="past"] { background: #4A3A14; color: var(--muted); }
+.map-taxi__chip[data-state="now"] { outline: 2px solid #E7EAF0; }
+.map-taxi__chip[data-state="runway"] { background: #B3261E; color: #FFFFFF; }
+.map-taxi__note { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 6px; font-size: 16px; line-height: 1.5; color: #C9CED8; }
+.map-taxi__hold { font-size: 15px; font-weight: 700; color: var(--red); }

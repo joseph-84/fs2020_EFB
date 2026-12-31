@@ -1,6 +1,7 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import type { FlightData, MapNavItem, RouteFix, RoutePlan, RouteProgress } from '../shared/protocol';
+import { TaxiChart, taxiKey } from './taxi-chart';
+import type { AtcState, FlightData, MapNavItem, RouteFix, RoutePlan, RouteProgress } from '../shared/protocol';
 import { fmtAlt, fmtEte } from './route';
 
 // MAP 탭: 인터넷 지형도 타일(OpenTopoMap) 위에 FS2020 항법 데이터(경로·공항·VOR/NDB)와 내 항공기를 그린다.
@@ -112,6 +113,16 @@ export class MapView {
   private navTimer: number | undefined;
   private rotation = 0;
 
+  // 지상 택시 지도 (관제가 택시 경로를 주면 지도 위에 덮는다)
+  private taxi: AtcState['taxi'] = null;
+  private taxiHidden = '';                 // 일반 지도로 바꿔 본 택시 경로
+  private readonly taxiBox = el('div', 'map-taxi');
+  private readonly taxiCard = el('section', 'map-taxi__card');
+  private readonly taxiChart = new TaxiChart('v', { l: 350, t: 70, r: 130, b: 90 });
+  private readonly taxiFollow: HTMLButtonElement;
+  private readonly taxiOpen: HTMLButtonElement;
+  private taxiCardKey = '';
+
   constructor(private readonly root: HTMLElement) {
     root.classList.add('map', `map--${this.prefs.base}`);
     // 화면 크기가 바뀌면 (태블릿 회전 등) 진행 방향 위 지도의 크기도 다시 맞춘다
@@ -189,7 +200,27 @@ export class MapView {
     this.scaleBar = el('span', 'map-scale__bar');
     scale.append(this.scaleText, this.scaleBar);
 
-    root.append(this.canvas, card, side, this.layersPanel, scale);
+    // 택시 지도
+    const taxiSide = el('div', 'map-tools');
+    const zoomTaxi = (text: string, label: string, f: number) => {
+      const b = el('button', 'map-tool map-tool--zoom', text);
+      b.setAttribute('aria-label', label);
+      b.addEventListener('click', () => { this.taxiChart.zoom(f); this.renderTaxi(); });
+      return b;
+    };
+    this.taxiFollow = tool('◎', '따라가기', () => { if (this.taxiChart.following) this.taxiChart.fit(); else this.taxiChart.follow(); this.renderTaxi(); });
+    taxiSide.append(zoomTaxi('+', '확대', 1.4), zoomTaxi('−', '축소', 1 / 1.4), el('span', 'map-tools__gap'), this.taxiFollow,
+      tool('⤢', '경로 전체', () => { this.taxiChart.fit(); this.renderTaxi(); }),
+      tool('▤', '일반 지도', () => { this.taxiHidden = taxiKey(this.taxi); this.renderTaxi(); }));
+    this.taxiCard.setAttribute('aria-label', '택시 안내');
+    this.taxiChart.onUserMove = () => this.renderTaxi();
+    this.taxiBox.append(this.taxiChart.root, this.taxiCard, taxiSide);
+    this.taxiBox.hidden = true;
+    this.taxiOpen = tool('⇄', '택시 지도', () => { this.taxiHidden = ''; this.renderTaxi(); });
+    this.taxiOpen.hidden = true;
+    side.append(this.taxiOpen);
+
+    root.append(this.canvas, card, side, this.layersPanel, scale, this.taxiBox);
     this.renderLayersPanel();
     this.renderTools();
   }
@@ -208,7 +239,37 @@ export class MapView {
   setFlight(d: FlightData | null): void {
     this.flight = d;
     this.renderCard();
+    if (this.visible && this.taxi) { this.taxiChart.setFlight(d); this.renderTaxi(); }
     if (this.visible) this.updateAircraft(false);
+  }
+
+  setTaxi(taxi: AtcState['taxi']): void {
+    this.taxi = taxi;
+    this.taxiChart.setTaxi(taxi);
+    this.taxiChart.setFlight(this.flight);
+    this.renderTaxi();
+  }
+
+  private renderTaxi(): void {
+    const t = this.taxi, on = !!t && this.taxiHidden !== taxiKey(t);
+    this.taxiBox.hidden = !on;
+    this.taxiOpen.hidden = !t || on;
+    if (!t || !on) return;
+    this.taxiFollow.setAttribute('aria-pressed', String(this.taxiChart.following));
+    const along = this.taxiChart.along, r = t.route;
+    const left = Math.max(0, r.dist - along), dist = left >= 1000 ? `${(left / 1000).toFixed(1)} km` : `${Math.round(left / 50) * 50} m`;
+    const cur = r.via.findIndex((v) => along < v.to);
+    const key = `${taxiKey(t)}|${t.crossed}|${cur}|${dist}`;
+    if (key === this.taxiCardKey) return;
+    this.taxiCardKey = key;
+    const chips = el('div', 'mono map-taxi__via');
+    const chip = (text: string, state: string) => { const c = el('span', 'map-taxi__chip', text); c.dataset.state = state; chips.append(c); };
+    r.via.forEach((v, i) => chip(v.name, cur < 0 || i < cur ? 'past' : i === cur ? 'now' : 'next'));
+    chip(r.kind === 'runway' ? r.to.replace('활주로 ', '') : r.to, r.kind);
+    const note = el('div', 'map-taxi__note');
+    if (t.runway) note.append(el('span', 'map-taxi__hold', `활주로 ${t.runway} 앞에서 정지`), el('span', undefined, '횡단 허가를 복창한 뒤 건너세요.'));
+    else note.append(el('span', undefined, `남은 거리 ${dist}`));
+    this.taxiCard.replaceChildren(el('span', 'map-taxi__title', `${r.from ?? '지금 위치'} → ${r.to}`), chips, note);
   }
 
   setPlan(plan: RoutePlan | null): void {

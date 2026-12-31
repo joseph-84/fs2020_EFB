@@ -1,4 +1,5 @@
 import type { FlightData, RoutePlan } from '../../shared/protocol.js';
+import type { AtcPilot } from '../atc/service.js';
 import { distNm } from '../route/navdb.js';
 
 // 관제(ATC) 확인용 모의 비행: ROUTE 경로를 따라가고, 관제 허가를 받아야 움직이며, 고도는 FCU ALT를 따른다.
@@ -8,15 +9,42 @@ const TICK = 0.1;
 export interface RoutePilot {
   plan: () => RoutePlan | null;
   next: () => number;
-  atc: () => { taxi: boolean; takeoff: boolean; approach: boolean; parked: boolean };
+  gate: () => { lat: number; lon: number } | null;   // 출발 주기장
+  atc: () => AtcPilot;
 }
 
 export class RouteFlight {
   private mode: 'park' | 'taxi' | 'roll' | 'air' | 'landed' | 'end' = 'park';
   lat = 0; lon = 0; private alt = 0; private gs = 0; private vs = 0; private trk = 0;
   private key = '';
+  private taxied = 0;           // 택시 경로를 따라간 거리 (m)
+  private route: AtcPilot['route'] = null;
 
   constructor(private readonly pilot: RoutePilot, private readonly speed = 15) {}
+
+  private go(to: { lat: number; lon: number }, nm: number): void {
+    const d = distNm(this, to), f = d > nm ? nm / d : 1;
+    if (d > 0.002) this.trk = (Math.atan2((to.lon - this.lon) * Math.cos((this.lat * Math.PI) / 180), to.lat - this.lat) * 180 / Math.PI + 360) % 360;
+    this.lat += (to.lat - this.lat) * f;
+    this.lon += (to.lon - this.lon) * f;
+  }
+
+  // 지시받은 유도로를 허가된 곳까지 따라간다. 멈춰야 하면 false
+  private follow(atc: AtcPilot, dt: number): boolean {
+    const r = atc.route;
+    if (!r) return true;
+    if (this.route !== r) { this.route = r; this.taxied = 0; }
+    if (this.taxied >= atc.limit) return false;
+    this.gs = 15;
+    this.taxied = Math.min(atc.limit, this.taxied + (this.gs * 1852 / 3600) * dt);
+    let left = this.taxied;
+    for (let i = 1; i < r.pts.length; i++) {
+      const a = { lat: r.pts[i - 1][0], lon: r.pts[i - 1][1] }, b = { lat: r.pts[i][0], lon: r.pts[i][1] }, len = distNm(a, b) * 1852;
+      if (left <= len || i === r.pts.length - 1) { Object.assign(this, a); this.go(b, Math.min(left, len) / 1852); break; }
+      left -= len;
+    }
+    return true;
+  }
 
   tick(fcuAlt: number): Partial<FlightData> | null {
     const p = this.pilot.plan();
@@ -24,7 +52,9 @@ export class RouteFlight {
     // 출발 공항이 바뀌면 처음부터 (회항으로 도착지만 바뀌면 계속 난다)
     if (this.key !== p.dep.icao) {
       this.key = p.dep.icao;
-      Object.assign(this, { mode: 'park', lat: p.fixes[0].lat, lon: p.fixes[0].lon, alt: p.prep.dep.elev, gs: 0, vs: 0 });
+      const at = this.pilot.gate() ?? p.fixes[0];
+      this.route = null;
+      Object.assign(this, { mode: 'park', lat: at.lat, lon: at.lon, alt: p.prep.dep.elev, gs: 0, vs: 0 });
     }
     const atc = this.pilot.atc();
     const dt = TICK * this.speed;
@@ -33,8 +63,10 @@ export class RouteFlight {
     if (this.mode === 'park') {
       if (atc.taxi && !atc.parked) this.mode = 'taxi';
     } else if (this.mode === 'taxi') {
-      this.gs = toward(this.gs, 15, 1);
+      const more = this.follow(atc, dt);
       if (atc.takeoff) this.mode = 'roll';
+      else if (!atc.route) this.gs = toward(this.gs, 15, 1);
+      else if (!more) this.gs = 0;
     } else if (this.mode === 'roll') {
       this.gs += 5;
       if (this.gs >= 150) this.mode = 'air';
@@ -56,8 +88,20 @@ export class RouteFlight {
       this.lon += (target.lon - this.lon) * f;
       if (atc.approach && toEnd < 0.3) { this.mode = 'landed'; this.alt = elevArr; this.vs = 0; }
     } else if (this.mode === 'landed') {
-      this.gs = toward(this.gs, atc.parked ? 0 : 15, 2);
-      if (this.gs === 0) this.mode = 'end';
+      const slow = TICK * Math.min(this.speed, 15);
+      if (atc.route) {
+        if (!this.follow(atc, dt)) this.gs = 0;
+        if (atc.parked && this.taxied >= atc.route.dist) { this.mode = 'end'; this.gs = 0; }
+      } else if (atc.exit && this.gs > 30) {
+        // 활주로를 따라 줄이다가 가까운 출구로 나간다
+        this.gs = toward(this.gs, 30, 4);
+        this.lat += (Math.cos(this.trk * Math.PI / 180) * this.gs / 3600 * slow) / 60;
+        this.lon += (Math.sin(this.trk * Math.PI / 180) * this.gs / 3600 * slow) / 60 / Math.cos(this.lat * Math.PI / 180);
+      } else if (atc.exit) this.go(atc.exit, (this.gs / 3600) * slow);
+      else {
+        this.gs = toward(this.gs, atc.parked ? 0 : 15, 2);
+        if (this.gs === 0) this.mode = 'end';
+      }
     } else if (!atc.parked) {
       this.key = ''; // 다음 비행 준비를 누르면 출발 공항에서 다시
     }

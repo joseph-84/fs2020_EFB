@@ -1,5 +1,7 @@
 import type { AtcRequestItem, AtcRequestKind, AtcState, Command, FlightData } from '../shared/protocol';
 
+import { TaxiChart } from './taxi-chart';
+
 type Send = (cmd: Command) => void;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -37,6 +39,14 @@ export class AtcView {
   private readonly tune: HTMLButtonElement;
   private readonly rows: Record<'rwy' | 'proc' | 'cleared' | 'alt' | 'squawk' | 'qnh', ValueRow>;
   private readonly log = el('section', 'panel atc-log');
+  private readonly chart = new TaxiChart('h', { l: 90, t: 44, r: 90, b: 40 });
+  private readonly heard = el('div', 'atc-heard');
+  private readonly heardText = el('div', 'atc-heard__text');
+  private readonly chips = el('div', 'mono atc-heard__chips');
+  private readonly ptt: HTMLButtonElement;
+  private readonly pttLabel = el('span', 'atc-ptt__label');
+  private readonly pttSub = el('span', 'atc-ptt__sub');
+  private readonly callPtt: HTMLButtonElement;
   private readonly past = el('div', 'atc-past');
   private readonly now = el('div', 'atc-now');
   private readonly who = el('span', 'atc-now__who');
@@ -81,18 +91,25 @@ export class AtcView {
     this.log.setAttribute('aria-label', '교신 기록');
     this.en.lang = 'en';
     this.now.append(this.who, this.en, this.ko);
-    this.log.append(this.past, this.now);
+    this.log.append(this.chart.root, this.past, this.now);
     const answer = el('section', 'panel atc-answer');
     answer.setAttribute('aria-label', '내 응답');
     this.main = button('atc-main', '', () => this.reply());
     this.mainSay.lang = 'en';
     this.main.append(this.mainLabel, this.mainSay);
+    this.ptt = this.talkButton('atc-ptt');
+    const pttText = el('span', 'atc-ptt__text');
+    pttText.append(this.pttLabel, this.pttSub);
+    this.ptt.append(pttText);
+    const mainRow = el('div', 'atc-mainrow');
+    mainRow.append(this.main, this.ptt);
+    this.heard.append(this.heardText, this.chips);
     const sub = el('div', 'atc-sub');
     this.repeat = button('atc-btn', '다시 듣기', () => this.send({ name: 'atc.repeat' }));
     this.unable = button('atc-btn', '따를 수 없음 (UNABLE)', () => { const b = this.state?.button; if (b) this.send({ name: 'atc.unable', id: b.id }); });
     this.more = button('atc-btn atc-btn--more', '다른 요청', () => { this.menu = !this.menu; this.picking = null; this.renderMenu(); });
     sub.append(this.repeat, this.unable, this.more);
-    answer.append(this.main, sub);
+    answer.append(this.heard, mainRow, sub);
     this.panel.setAttribute('aria-label', '다른 요청');
     right.append(this.log, answer, this.panel);
     this.body.append(left, right);
@@ -107,7 +124,9 @@ export class AtcView {
     this.callText.lang = 'en';
     text.append(this.callWho, this.callText);
     this.callReply = button('atc-call__reply', '복창하기', () => this.reply());
-    strip.append(text, this.callReply, button('atc-btn atc-call__repeat', '다시 듣기', () => this.send({ name: 'atc.repeat' })));
+    this.callPtt = this.talkButton('atc-call__ptt');
+    this.callPtt.setAttribute('aria-label', '누르고 말하기');
+    strip.append(text, this.callReply, this.callPtt, button('atc-btn atc-call__repeat', '다시 듣기', () => this.send({ name: 'atc.repeat' })));
     this.render();
   }
 
@@ -118,13 +137,47 @@ export class AtcView {
 
   setFlight(d: FlightData | null): void {
     this.flight = d;
-    if (this.visible) this.renderAltitude();
+    if (!this.visible) return;
+    this.renderAltitude();
+    if (this.state?.taxi) this.chart.setFlight(d);
   }
 
   setVisible(on: boolean): void {
     this.visible = on;
     this.menu = false;
     this.render();
+  }
+
+  // 누르는 동안 게임 PC 마이크로 듣는다. 손가락이 버튼 밖으로 나가도 뗄 때까지 이어진다
+  private talkButton(cls: string): HTMLButtonElement {
+    const b = el('button', cls);
+    b.type = 'button';
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11 A7 7 0 0 0 19 11"/><path d="M12 18 V21"/></svg>';
+    let on = false;
+    const talk = (v: boolean) => { if (v !== on) { on = v; this.send({ name: 'atc.listen', on: v }); } };
+    b.addEventListener('pointerdown', (e) => { b.setPointerCapture(e.pointerId); talk(true); });
+    for (const n of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur'] as const) b.addEventListener(n, () => talk(false));
+    b.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); talk(true); } });
+    b.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); talk(false); } });
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+    return b;
+  }
+
+  private renderVoice(s: AtcState): void {
+    const v = s.voice, wrong = s.call?.warn === 'readback', can = v.available && (!!s.button || v.listening);
+    this.ptt.disabled = !can;
+    this.ptt.setAttribute('aria-pressed', String(v.listening));
+    setText(this.pttLabel, v.listening ? '듣는 중…' : wrong ? '다시 말하기' : '누르고 말하기');
+    setText(this.pttSub, !v.available ? v.note ?? '음성 인식 꺼짐' : v.listening ? '떼면 확인합니다' : wrong ? '누르는 동안 듣습니다' : '게임 PC 마이크');
+    this.heard.hidden = v.heard === null && !v.message;
+    this.heard.dataset.kind = wrong && !v.listening ? 'bad' : v.message ? 'warn' : '';
+    this.heardText.replaceChildren(...(v.message ? [el('span', 'atc-heard__msg', v.message)] : [el('span', 'atc-heard__who', '들은 말'), el('span', undefined, v.heard || '…')]));
+    this.chips.hidden = !v.items.length;
+    this.chips.replaceChildren(...v.items.map((i) => {
+      const c = el('span', 'atc-chip', i.state === 'wrong' ? (i.heard ? `${i.heard} → ${i.label}` : `${i.label} 빠짐`) : i.label);
+      c.dataset.state = i.state;
+      return c;
+    }));
   }
 
   private reply(): void {
@@ -146,7 +199,7 @@ export class AtcView {
   private renderAltitude(): void {
     const s = this.state, d = this.flight;
     if (!s || !d) return this.setRow('alt', '—');
-    const off = s.call?.warn && s.values.altitude !== null ? Math.round((d.alt - s.values.altitude) / 100) * 100 : 0;
+    const off = s.call?.warn === 'altitude' && s.values.altitude !== null ? Math.round((d.alt - s.values.altitude) / 100) * 100 : 0;
     this.setRow('alt', this.altText(Math.round(d.alt / 10) * 10), off ? `${Math.abs(off)} ft ${off > 0 ? '높음' : '낮음'}` : '', 'bad');
     this.rows.alt.root.dataset.warn = String(!!off);
   }
@@ -160,7 +213,10 @@ export class AtcView {
     this.strip.hidden = !calling || this.visible;
     this.strip.dataset.warn = String(!!s?.call?.warn);
     if (calling) {
-      setText(this.callWho, `${s.station} ${s.freq}`);
+      const v = s.voice;
+      setText(this.callWho, `${s.station} ${s.freq}${v.listening ? ' · 듣는 중…' : v.message ? ` · ${v.message}` : ''}`);
+      this.callPtt.hidden = !v.available;
+      this.callPtt.setAttribute('aria-pressed', String(v.listening));
       setText(this.callText, s.call!.en);
     }
     if (!this.visible) return;
@@ -210,9 +266,12 @@ export class AtcView {
       e.append(el('span', 'atc-line__who', l.who), el('span', 'atc-line__text', l.text));
       return e;
     }));
+    this.chart.setTaxi(s.taxi);
+    if (s.taxi) this.chart.setFlight(this.flight);
+    this.log.dataset.taxi = String(!!s.taxi);
     this.log.dataset.warn = String(!!s.call?.warn);
     this.who.hidden = !s.call;
-    setText(this.who, s.call ? `${s.station} · ${s.call.warn ? '고도 이탈' : '응답을 기다리는 중'}` : '');
+    setText(this.who, s.call ? `${s.station} · ${s.call.warn === 'altitude' ? '고도 이탈' : s.call.warn ? '복창이 틀렸어요' : '응답을 기다리는 중'}` : '');
     setText(this.en, s.call?.en ?? s.idle?.title ?? '');
     setText(this.ko, s.message ?? s.call?.ko ?? s.idle?.note ?? '');
     this.ko.dataset.kind = s.message ? 'warn' : '';
@@ -220,6 +279,7 @@ export class AtcView {
     this.main.disabled = !s.button;
     setText(this.mainLabel, s.button?.label ?? '지금은 응답할 것이 없어요');
     setText(this.mainSay, s.button?.say ?? '관제가 부르면 여기에 응답 버튼이 나옵니다.');
+    this.renderVoice(s);
     this.repeat.disabled = !s.call;
     this.unable.disabled = !s.canUnable;
     this.more.disabled = !s.requests.some((r) => r.enabled);

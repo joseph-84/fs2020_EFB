@@ -1,6 +1,9 @@
 import { EventEmitter } from 'node:events';
-import type { AtcRequestItem, AtcRequestKind, AtcRole, AtcState, Command, FlightData, FlightPhase, RoutePlan, RouteProgress } from '../../shared/protocol.js';
-import { distNm, type NavDb } from '../route/navdb.js';
+import type { AtcRequestItem, AtcRequestKind, AtcRole, AtcState, Command, FlightData, FlightPhase, RoutePlan, RouteProgress, TaxiRoute } from '../../shared/protocol.js';
+import { distNm, type LatLon, type NavDb } from '../route/navdb.js';
+import { taxiNet, type TaxiNet } from '../route/taxi.js';
+import type { Recognizer } from '../voice/recognizer.js';
+import { aloud, check, expected, tokens, vocabulary, type Checked, type Expected } from './readback.js';
 import type { RadioState } from '../sim/source.js';
 import { altEn, altKo, freqText, spoken } from './phrases.js';
 import { buildStations, centerStation, type Station } from './stations.js';
@@ -19,12 +22,18 @@ const DEVIATION_FT = 300;
 const DEVIATION_MS = 6000;
 const DEVIATION_AGAIN_MS = 60_000;
 const TELEPORT_NM = 5;
+const HOLD_CALL_M = 120;               // 건널 활주로 정지 위치에 이만큼 가까워지면 횡단 허가
+const TAXI_OFF_M = 80;                 // 지시한 유도로에서 이만큼 벗어나면 위치로 판단하지 않는다
+const PARKED_M = 150;
+const VACATE_MS = 90_000;              // 활주로를 벗어난 것을 알 수 없을 때
+const LISTEN_MAX_MS = 25_000;
+const HEAR_WAIT_MS = 4000;
 const UNABLE_NOTE = '준비되면 누르세요. 관제 지시는 그대로 기다립니다.';
 
 interface Call {
   en: string; ko: string; say: string;
   label?: string;
-  warn?: boolean;
+  warn?: 'altitude' | 'readback';
   apply?: () => void;   // 응답했을 때 바뀌는 값 (고도, 주파수 …)
   then?: () => void;    // 그 다음 교신
 }
@@ -36,12 +45,22 @@ export interface AtcDeps {
   tune: (hz: number) => void;
   squawk: (code: string) => void;
   speak: (text: string) => void;
+  hush: () => void;
+  ears: Recognizer;
   // 활주로 변경·회항: 새 경로를 만들어 ROUTE에 반영한다
   replan: (arr: string, rwy?: string) => RoutePlan;
   goTo: (fixIndex: number) => void;
 }
 
-// 경로·비행 단계에 맞춰 IFR 관제를 진행한다. 조종사는 화면 버튼으로만 응답한다.
+// 모의 비행이 따라갈 관제 허가
+export interface AtcPilot {
+  taxi: boolean; takeoff: boolean; approach: boolean; parked: boolean;
+  route: TaxiRoute | null;
+  limit: number;                 // 택시해도 되는 곳 (경로 시작부터 m)
+  exit: LatLon | null;           // 착륙 후 빠져나갈 곳
+}
+
+// 경로·비행 단계에 맞춰 IFR 관제를 진행한다. 조종사는 화면 버튼이나 말로 응답한다.
 // 응답하지 않고 비행이 먼저 진행되면 그 지시는 건너뛰고 현재 위치에 맞는 단계로 따라간다.
 export class AtcService extends EventEmitter<{ change: [] }> {
   private plan: RoutePlan | null = null;
@@ -72,7 +91,25 @@ export class AtcService extends EventEmitter<{ change: [] }> {
   private progress: RouteProgress | null = null;
   private radio: RadioState | null = null;
 
-  constructor(private readonly deps: AtcDeps) { super(); }
+  // 택시: 지시한 경로와 횡단 허가를 받은 활주로 수
+  private taxi: { route: TaxiRoute; net: TaxiNet; crossed: number } | null = null;
+  private rolloutAt = 0;
+
+  // 말로 복창하기
+  private listening: { id: number; items: Expected[]; timer: NodeJS.Timeout } | null = null;
+  private heard: { text: string; items: Checked[] } | null = null;
+  private voiceMsg: string | null = null;
+
+  constructor(private readonly deps: AtcDeps) {
+    super();
+    deps.ears.on('change', () => this.changed());
+    deps.ears.on('partial', (text) => {
+      if (!this.listening) return;
+      this.heard = { text, items: check(this.listening.items, text, false, this.cs) };
+      this.changed();
+    });
+    deps.ears.on('final', (text) => this.hear(text));
+  }
 
   // ---------- 바깥에서 부르는 것 ----------
   setPlan(plan: RoutePlan | null): void {
@@ -99,6 +136,9 @@ export class AtcService extends EventEmitter<{ change: [] }> {
     this.taxiCleared = false;
     this.climbCleared = false;
     this.goingAround = false;
+    this.taxi = null;
+    this.rolloutAt = 0;
+    this.clearVoice();
     this.role = this.first('del', 'gnd', 'twr', 'dep', 'ctr');
     this.offer = null;
     if (this.plan && this.deps.nav()) this.offerClearance();
@@ -111,8 +151,12 @@ export class AtcService extends EventEmitter<{ change: [] }> {
   }
 
   // 허가받은 고도와 이륙 허가 여부 (모의 비행이 따라간다)
-  get pilot(): { taxi: boolean; takeoff: boolean; approach: boolean; parked: boolean } {
+  get pilot(): AtcPilot {
+    const t = this.taxi;
     return {
+      route: t?.route ?? null,
+      limit: t ? t.route.holds[t.crossed]?.at ?? t.route.dist : 0,
+      exit: at(this.step) === at('rollout') && this.flight && this.plan ? taxiNet(this.deps.nav(), this.plan.arr.icao)?.exit(this.flight) ?? null : null,
       taxi: at(this.step) >= at('ground') && this.taxiCleared,
       takeoff: at(this.step) >= at('wait'),
       approach: at(this.step) >= at('final'),
@@ -125,6 +169,7 @@ export class AtcService extends EventEmitter<{ change: [] }> {
   handle(cmd: Extract<Command, { name: `atc.${string}` }>): void {
     if (!this.plan) return;
     if (cmd.name === 'atc.repeat') { if (this.call) this.say(this.call.en); }
+    else if (cmd.name === 'atc.listen') this.listen(cmd.on);
     else if (cmd.name === 'atc.tune') this.syncRadio();
     else if (cmd.name === 'atc.request') this.request(cmd.kind, cmd.value);
     else if (cmd.id !== this.id) return; // 이미 처리한 버튼 (두 번 누름, 다른 태블릿)
@@ -147,15 +192,16 @@ export class AtcService extends EventEmitter<{ change: [] }> {
     }
     // 허가 없이 이륙했거나, 응답을 기다리는 사이 이륙·착륙했으면 따라간다
     if (air && this.step === 'ground') { this.drop(true); this.step = 'wait'; this.changed(); }
-    if (phase === 'landed' && at(this.step) >= at('wait') && at(this.step) < at('rollout')) { this.drop(true); this.step = 'rollout'; this.changed(); }
+    if (phase === 'landed' && at(this.step) >= at('wait') && at(this.step) < at('rollout')) { this.drop(true); this.step = 'rollout'; this.rolloutAt = now; this.changed(); }
 
-    if (this.call && !this.call.warn && this.repeats < 2 && now - this.callAt > REPEAT_MS * (this.repeats + 1)) {
+    if (this.listening) return; // 말하는 중에는 끼어들지 않는다
+    if (this.call && this.call.warn !== 'altitude' && this.repeats < 2 && now - this.callAt > REPEAT_MS * (this.repeats + 1)) {
       this.repeats++;
       this.say(this.call.en);
     }
     if (this.timer) return;
     const next = this.due(now);
-    if (next && (!this.call || this.call.warn || now - this.callAt > OVERTAKE_MS)) {
+    if (next && (!this.call || this.call.warn === 'altitude' || now - this.callAt > OVERTAKE_MS)) {
       this.drop(true);
       next();
       this.changed();
@@ -171,6 +217,8 @@ export class AtcService extends EventEmitter<{ change: [] }> {
     const nextKind = this.progress ? p.fixes[this.progress.next]?.kind : undefined;
     const topOfDescent = dist !== null && dist <= ((this.cleared ?? this.crz) - elev) / 1000 * 3 + 15;
     switch (this.step) {
+      case 'ground':
+        return this.atHold() ? () => this.crossRunway(0) : null;
       case 'wait':
         return !f.onGround && f.agl > 1200 ? () => this.toDeparture() : null;
       case 'dep':
@@ -191,11 +239,14 @@ export class AtcService extends EventEmitter<{ change: [] }> {
       case 'final':
         return dist !== null && dist < 8 ? () => this.clearLanding() : null;
       case 'rollout':
-        return f.onGround && f.gs < 40 ? () => this.taxiIn() : null;
+        // 활주로를 벗어난 뒤 지상 관제로 넘긴다
+        return f.onGround && f.gs < 40 && (!taxiNet(this.deps.nav(), p.arr.icao)?.onRunway(f) || now - this.rolloutAt > VACATE_MS) ? () => this.taxiIn() : null;
       case 'in':
+        if (this.atHold()) return () => this.crossRunway(0);
         if (f.gs >= 1) { this.stoppedAt = 0; return null; }
         this.stoppedAt ||= now;
-        return now - this.stoppedAt > 10_000 ? () => this.finish() : null;
+        // 주기장이 아닌 곳에서 멈춘 것(활주로 앞, 줄 서기)은 오래 기다려 본다
+        return now - this.stoppedAt > (this.taxiLeft() > PARKED_M ? 180_000 : 10_000) ? () => this.finish() : null;
       default:
         return null;
     }
@@ -268,17 +319,91 @@ export class AtcService extends EventEmitter<{ change: [] }> {
       label: '택시 요청', say: `${this.who()}, ${this.cs}, request taxi.`,
       act: () => {
         const [name, hz] = this.handoff('twr');
-        const hold = `holding point runway ${rwy ?? 'in use'}`;
+        const net = taxiNet(this.deps.nav(), this.plan!.dep.icao);
+        const route = rwy && this.flight ? net?.toRunway(this.flight, rwy) ?? null : null;
+        this.taxi = route && { route, net: net!, crossed: 0 };
+        const cross = this.nextHold();
+        const hold = `holding point runway ${rwy ?? 'in use'}${this.viaEn()}`;
         const qnh = this.qnh === null ? this.qnhEn('dep') : '';
+        // 건널 활주로가 있으면 타워로 옮기는 말은 마지막 횡단 허가 때 한다
+        const end = cross ? `Hold short of runway ${cross}.` : name ? `Contact ${name}, ${hz}, when ready.` : 'Report ready.';
+        const endKo = cross ? `활주로 ${cross} 앞에서 정지.` : name ? `준비되면 ${name} ${hz}.` : '준비되면 알려 주세요.';
         this.ask({
-          en: `${this.cs}, taxi to ${hold}.${qnh} ${name ? `Contact ${name}, ${hz}, when ready.` : 'Report ready.'}`,
-          ko: `${rwy ? `활주로 ${rwy}` : '사용 활주로'} 정지 위치까지 택시.${qnh ? this.qnhKo('dep') : ''} ${name ? `준비되면 ${name} ${hz}.` : '준비되면 알려 주세요.'}`,
-          say: `Taxi to ${hold}${qnh ? this.qnhBack('dep') : ''}${name ? `, ${hz} when ready` : ''}, ${this.cs}.`,
+          en: `${this.cs}, taxi to ${hold}.${qnh} ${end}`,
+          ko: `${this.viaKo()}${rwy ? `활주로 ${rwy}` : '사용 활주로'} 정지 위치까지 택시${route ? ` (${(route.dist / 1000).toFixed(1)} km)` : ''}.${qnh ? this.qnhKo('dep') : ''} ${endKo}`,
+          say: `Taxi to ${hold}${cross ? `, hold short of runway ${cross}` : ''}${qnh ? this.qnhBack('dep') : ''}${!cross && name ? `, ${hz} when ready` : ''}, ${this.cs}.`,
           apply: () => { this.qnh ??= this.qnhOf('dep'); this.taxiCleared = true; },
-          then: () => this.offerReady()
+          then: () => (this.nextHold() ? this.offerHold() : this.offerReady())
         });
       }
     });
+  }
+
+  // --- 택시 경로 ---
+  private viaEn(): string { const v = this.taxi?.route.via ?? []; return v.length ? ` via ${v.map((x) => x.name).join(', ')}` : ''; }
+  private viaKo(): string { const v = this.taxi?.route.via ?? []; return v.length ? `유도로 ${v.map((x) => x.name).join(' → ')}, ` : ''; }
+
+  // 다음에 건널 활주로 이름. 이착륙 방향과 같은 쪽 이름으로 부른다
+  private nextHold(): string | null {
+    const h = this.taxi?.route.holds[this.taxi.crossed];
+    if (!h) return null;
+    const use = parseInt((at(this.step) >= at('rollout') ? this.plan!.arr.rwy : this.plan!.dep.rwy) ?? h.runway, 10);
+    const off = (id: string) => { const d = Math.abs(parseInt(id, 10) - use) % 36; return Math.min(d, 36 - d); };
+    return off(h.ends[1]) < off(h.ends[0]) ? h.ends[1] : h.ends[0];
+  }
+
+  private taxiLeft(): number {
+    const t = this.taxi;
+    return t && this.flight ? t.route.dist - t.net.progress(t.route, this.flight).along : 0;
+  }
+
+  // 건널 활주로 앞에 왔는지. 허가 없이 이미 건넜으면 다음 활주로로 넘어간다
+  private atHold(): boolean {
+    const t = this.taxi;
+    if (!t || !this.flight || this.call || !(this.taxiCleared || this.step === 'in')) return false;
+    const { along, off } = t.net.progress(t.route, this.flight);
+    if (off > TAXI_OFF_M) return false;
+    const before = t.crossed;
+    while (t.route.holds[t.crossed] && along > t.route.holds[t.crossed].at + HOLD_CALL_M) t.crossed++;
+    if (t.crossed !== before) { this.afterCross(); this.changed(); return false; }
+    const h = t.route.holds[t.crossed];
+    return !!h && h.at - along < HOLD_CALL_M;
+  }
+
+  private afterCross(): void {
+    if (this.nextHold()) this.offerHold();
+    else if (this.step === 'ground') this.offerReady();
+    else this.offer = null;
+  }
+
+  private offerHold(): void {
+    const r = this.nextHold()!;
+    this.setOffer({
+      title: `활주로 ${r} 앞에서 멈추세요`, note: '정지 위치에 가까워지면 횡단 허가를 줍니다. 부르지 않으면 버튼을 누르세요.',
+      label: `${r} 앞 도착`, say: `${this.who()}, ${this.cs}, holding short of runway ${r}.`, act: () => this.crossRunway()
+    });
+  }
+
+  private crossRunway(delay = REPLY_GAP_MS): void {
+    const t = this.taxi!, r = this.nextHold()!;
+    const dep = this.step === 'ground', last = t.crossed + 1 >= t.route.holds.length;
+    const [name, hz] = dep && last ? this.handoff('twr') : ['', ''];
+    const to = dep ? `holding point runway ${this.plan!.dep.rwy}` : this.gateEn();
+    t.crossed++;
+    const next = this.nextHold();
+    t.crossed--;
+    this.ask({
+      en: `${this.cs}, cross runway ${r}, continue taxi to ${to}.${next ? ` Hold short of runway ${next}.` : ''}${name ? ` Contact ${name}, ${hz}, when ready.` : ''}`,
+      ko: `활주로 ${r} 횡단 허가. ${dep ? `활주로 ${this.plan!.dep.rwy} 정지 위치` : t.route.to}까지 계속 택시.${next ? ` 활주로 ${next} 앞에서 정지.` : ''}${name ? ` 준비되면 ${name} ${hz}.` : ''}`,
+      say: `Cross runway ${r}${next ? `, hold short of runway ${next}` : ''}${name ? `, ${hz} when ready` : ''}, ${this.cs}.`,
+      apply: () => { t.crossed++; }, then: () => this.afterCross()
+    }, delay);
+  }
+
+  private gateEn(): string {
+    const to = this.taxi?.route.to;
+    if (!to) return 'parking';
+    return to[0] === 'P' ? `stand ${to.slice(1)}` : `gate ${to.replace(/^G/, '')}`;
   }
 
   private offerReady(): void {
@@ -295,7 +420,7 @@ export class AtcService extends EventEmitter<{ change: [] }> {
           en: `${this.cs}, ${w}${r}, cleared for takeoff.`,
           ko: `${wk}${rwy ? `활주로 ${rwy} ` : ''}이륙 허가.`,
           say: `${cap(r)}, cleared for takeoff, ${this.cs}.`,
-          apply: () => { this.step = 'wait'; }
+          apply: () => { this.step = 'wait'; this.taxi = null; }
         });
       }
     });
@@ -325,6 +450,7 @@ export class AtcService extends EventEmitter<{ change: [] }> {
   // --- 이륙 후 ---
   private toDeparture(): void {
     this.step = 'dep';
+    this.taxi = null;
     const go = () => {
       const alt = Math.min(this.crz, DEP_CEILING);
       this.ask({
@@ -443,14 +569,21 @@ export class AtcService extends EventEmitter<{ change: [] }> {
     this.step = 'in';
     this.setCleared(null);
     this.tuneTo('arrGnd');
+    const net = taxiNet(this.deps.nav(), this.plan!.arr.icao);
+    const route = this.flight ? net?.toParking(this.flight, this.deps.isGa()) ?? null : null;
+    this.taxi = route && { route, net: net!, crossed: 0 };
+    const cross = this.nextHold(), to = `${this.gateEn()}${this.viaEn()}`;
     const c = this.city(this.plan!.arr);
     this.ask({
-      en: `${this.cs}, welcome to ${c}. Taxi to parking.`, ko: `${c}에 도착했습니다. 주기장까지 택시.`, say: `Taxi to parking, ${this.cs}.`
+      en: `${this.cs}, welcome to ${c}. Taxi to ${to}.${cross ? ` Hold short of runway ${cross}.` : ''}`,
+      ko: `${c}에 도착했습니다. ${this.viaKo()}${route ? `주기장 ${route.to}` : '주기장'}까지 택시.${cross ? ` 활주로 ${cross} 앞에서 정지.` : ''}`,
+      say: `Taxi to ${to}${cross ? `, hold short of runway ${cross}` : ''}, ${this.cs}.`, then: () => { if (this.nextHold()) this.offerHold(); }
     }, 0);
   }
 
   private finish(): void {
     this.step = 'done';
+    this.taxi = null;
     this.setOffer({
       title: '관제가 끝났어요', note: '주기장에 도착해 IFR 비행 계획을 닫았습니다.',
       label: '다음 비행 준비', say: 'ROUTE에서 새 경로를 불러오면 자동으로 다시 시작합니다.', act: () => this.reset()
@@ -464,7 +597,7 @@ export class AtcService extends EventEmitter<{ change: [] }> {
     const c = this.cleared;
     if (Math.abs(f.alt - c) < 200) {
       this.from = c;
-      if (this.call?.warn) { this.drop(false); this.changed(); }
+      if (this.call?.warn === 'altitude') { this.drop(false); this.changed(); }
     }
     const off = f.alt > Math.max(c, this.from) + DEVIATION_FT || f.alt < Math.min(c, this.from) - DEVIATION_FT;
     if (!off || this.call) { this.busted = 0; return; }
@@ -474,7 +607,7 @@ export class AtcService extends EventEmitter<{ change: [] }> {
     this.lastWarn = now;
     const seen = Math.round(f.alt / 100) * 100;
     this.ask({
-      warn: true,
+      warn: 'altitude',
       en: `${this.cs}, check altitude. Cleared ${this.en(c)}, observed ${this.en(seen)}.`,
       ko: `고도를 확인하세요. 허가 고도는 ${this.ko(c)}인데 지금 ${this.ko(seen)}입니다.`,
       say: `Returning to ${this.en(c)}, ${this.cs}.`, label: '고도 수정 응답'
@@ -609,7 +742,62 @@ export class AtcService extends EventEmitter<{ change: [] }> {
   private goingAround = false;
 
   // ---------- 응답 ----------
+  // 버튼을 누르는 동안 듣고, 떼면 핵심 값을 비교한다
+  private listen(on: boolean): void {
+    const say = this.call?.say ?? this.offer?.say;
+    if (!on) {
+      if (!this.listening) return;
+      clearTimeout(this.listening.timer);
+      this.deps.ears.stop();
+      this.listening.timer = setTimeout(() => this.hear(''), HEAR_WAIT_MS);
+      return;
+    }
+    if (this.listening || !say || !this.deps.ears.available) return;
+    this.deps.hush();
+    this.voiceMsg = null;
+    const items = expected(say);
+    this.heard = { text: '', items: check(items, '', false, this.cs) };
+    this.listening = { id: this.id, items, timer: setTimeout(() => this.listen(false), LISTEN_MAX_MS) };
+    this.deps.ears.start(vocabulary(say, this.cs), aloud(say, this.cs));
+  }
+
+  private hear(text: string): void {
+    const l = this.listening;
+    if (!l) return;
+    clearTimeout(l.timer);
+    this.listening = null;
+    const t = tokens(text), c = this.call;
+    if (l.id !== this.id) { this.heard = null; this.voiceMsg = '말하는 사이 지시가 바뀌었어요. 다시 확인하세요.'; }
+    else if (!t.length) { this.heard = null; this.voiceMsg = '알아듣지 못했어요. 다시 말하거나 복창 버튼을 누르세요.'; }
+    else if (t.includes('unable') && c && c.warn !== 'altitude') this.unable();
+    else if (t.includes('again') && c) { this.heard = null; this.say(c.en); }
+    else {
+      const items = check(l.items, text, true, this.cs), bad = items.filter((x) => x.state === 'wrong');
+      if (!bad.length) this.reply();
+      else if (!c) { this.heard = { text, items }; this.voiceMsg = '용건을 알아듣지 못했어요. 다시 말하거나 버튼을 누르세요.'; }
+      else {
+        // 틀리거나 빠진 값만 다시 확인한다. 맞게 복창하면 원래 지시로 이어 간다
+        const list = bad.map((x) => x.en).join(', '), wrong = bad.some((x) => x.heard);
+        this.mine(text);
+        this.ask({
+          ...c, warn: 'readback', label: undefined,
+          en: wrong ? `${this.cs}, negative. ${cap(list)}.` : `${this.cs}, confirm ${list}.`,
+          ko: `${wrong ? '틀린' : '빠진'} 부분만 다시 복창하세요: ${bad.map((x) => x.label).join(', ')}.`,
+          say: `${cap(list)}, ${this.cs}.`
+        }, 0);
+        this.heard = { text, items };
+      }
+    }
+    this.changed();
+  }
+
+  private clearVoice(): void {
+    this.heard = null;
+    this.voiceMsg = null;
+  }
+
   private reply(): void {
+    this.clearVoice();
     if (this.call) {
       const c = this.call;
       this.mine(c.say);
@@ -628,7 +816,8 @@ export class AtcService extends EventEmitter<{ change: [] }> {
 
   private unable(): void {
     const c = this.call;
-    if (!c || c.warn) return;
+    if (!c || c.warn === 'altitude') return;
+    this.clearVoice();
     this.mine(`Unable, ${this.cs}.`);
     this.call = null;
     this.atc(`${this.cs}, roger. Advise when able.`);
@@ -645,11 +834,13 @@ export class AtcService extends EventEmitter<{ change: [] }> {
     this.offer = null;
     this.id++;
     this.clearTimer();
-    if (accept && c && !c.warn) c.apply?.();
+    this.clearVoice();
+    if (accept && c && c.warn !== 'altitude') c.apply?.();
   }
 
   private ask(c: Call, delay = REPLY_GAP_MS): void {
     this.offer = null;
+    this.clearVoice();
     const show = () => {
       this.timer = null;
       this.call = c;
@@ -797,11 +988,11 @@ export class AtcService extends EventEmitter<{ change: [] }> {
       freq: cur?.freq ? freqText(cur.freq) : '—',
       next: after ? `${after.name} ${after.freq ? freqText(after.freq) : ''}` : null,
       log: this.log,
-      call: this.call ? { en: this.call.en, ko: this.call.ko, warn: !!this.call.warn } : null,
+      call: this.call ? { en: this.call.en, ko: this.call.ko, warn: this.call.warn ?? null } : null,
       idle: this.call ? null : this.offer ? { title: this.offer.title, note: this.offer.note } : this.waiting(),
       button: this.call ? { id: this.id, label: this.call.label ?? '복창하기', say: this.call.say }
         : this.offer ? { id: this.id, label: this.offer.label, say: this.offer.say } : null,
-      canUnable: !!this.call && !this.call.warn,
+      canUnable: !!this.call && this.call.warn !== 'altitude',
       requests: ready ? this.requests() : [],
       values: {
         arrival,
@@ -812,6 +1003,12 @@ export class AtcService extends EventEmitter<{ change: [] }> {
         squawk: this.code, qnh: this.qnh
       },
       transAlt: this.ta,
+      taxi: this.taxi ? { route: this.taxi.route, crossed: this.taxi.crossed, runway: this.nextHold() ?? '' } : null,
+      voice: {
+        available: this.deps.ears.available, note: this.deps.ears.note, listening: !!this.listening,
+        heard: this.heard?.text ?? null, message: this.voiceMsg,
+        items: (this.heard?.items ?? []).map(({ label, state, heard }) => ({ label, state, heard }))
+      },
       radio: {
         com: r && cur?.freq ? Math.abs(r.com1Hz - cur.freq) < 6000 : null,
         // TRANSPONDER CODE는 4271로 읽히지만 BCD(0x4271 = 17009)로 오는 경우도 받아 준다

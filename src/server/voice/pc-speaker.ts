@@ -37,6 +37,9 @@ export class PcSpeaker {
     this.proc?.stdin.write(`${Math.round(volume)}\t${channel}\t${text.replace(/[\r\n\t]/g, ' ')}\n`);
   }
 
+  // 조종사가 말하는 동안 관제 음성이 마이크로 들어가지 않게 끊는다
+  hush(): void { if (this.proc) this.say('', 0, 'atc'); }
+
   private start(): void {
     const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', SCRIPT], { windowsHide: true });
     p.on('error', (e) => { console.warn('[voice] PowerShell 음성을 시작하지 못했습니다:', e.message); this.proc = null; });

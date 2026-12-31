@@ -3,6 +3,7 @@
 // 원본: 비행 준비 도우미(~/data_backup/dev/fs/navdb.mjs)를 EFB용으로 옮긴 것
 import type { DatabaseSync } from 'node:sqlite';
 import type { MapNavItem, RouteFix } from '../../shared/protocol.js';
+import type { TaxiRows } from './taxi.js';
 
 export interface LatLon { lat: number; lon: number }
 
@@ -151,6 +152,20 @@ export class NavDb {
   coms(icao: string): ComRow[] {
     return this.q(`select c.type, c.frequency, c.name from com c join airport a on a.airport_id = c.airport_id where a.ident = ? order by c.com_id`, icao)
       .map((r) => ({ type: r.type, freq: r.frequency, name: r.name ?? '' }));
+  }
+
+  // 유도로 연결, 활주로, 주기장 (택시 경로 계산용)
+  taxi(icao: string): TaxiRows {
+    const id = this.get('select airport_id from airport where ident = ?', icao)?.airport_id ?? -1;
+    return {
+      paths: this.q('select name, width, start_type, start_lonx, start_laty, end_type, end_lonx, end_laty from taxi_path where airport_id = ?', id)
+        .map((r) => ({ name: r.name ?? '', width: r.width, a: { lat: r.start_laty, lon: r.start_lonx }, b: { lat: r.end_laty, lon: r.end_lonx }, hold: [/H/.test(r.start_type), /H/.test(r.end_type)] })),
+      runways: this.q(`select r.width, p.name a, s.name b, p.lonx ax, p.laty ay, s.lonx bx, s.laty by from runway r
+          join runway_end p on p.runway_end_id = r.primary_end_id join runway_end s on s.runway_end_id = r.secondary_end_id where r.airport_id = ?`, id)
+        .map((r) => ({ ids: [r.a, r.b], a: { lat: r.ay, lon: r.ax }, b: { lat: r.by, lon: r.bx }, width: r.width })),
+      parking: this.q('select type, name, number, radius, lonx, laty from parking where airport_id = ?', id)
+        .map((r) => ({ type: r.type ?? '', name: r.name ?? '', number: r.number, radius: r.radius, lat: r.laty, lon: r.lonx }))
+    };
   }
 
   // 이 위치를 맡는 항로 관제소 (경계 다각형 기준)

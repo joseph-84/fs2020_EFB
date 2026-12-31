@@ -35,6 +35,8 @@ import { RouteTracker } from './route/tracker.js';
 import { savePln } from './route/pln.js';
 import { CalloutEngine } from './voice/callouts.js';
 import { PcSpeaker } from './voice/pc-speaker.js';
+import { FakeRecognizer, WindowsRecognizer } from './voice/recognizer.js';
+import { taxiNet } from './route/taxi.js';
 import { DEFAULT_VOICE, familyOf, isOn, loadVoice, mergeVoice, saveVoice } from './voice/settings.js';
 import { FakeFbwMcdu } from './mcdu/fake-fbw.js';
 import { McduService } from './mcdu/service.js';
@@ -116,12 +118,16 @@ mcdu.on('change', () => { mcduDirty = true; });
 
 // --- ATC ---
 let atcDirty = false;
+// 모의 모드에서는 화면의 복창 문장을 들은 것처럼 흉내낸다. --mock-voice=slip 이면 첫 복창의 숫자를 틀리게 듣는다
+const ears = useMock ? new FakeRecognizer(args.includes('--mock-voice=slip')) : new WindowsRecognizer();
 const atc = new AtcService({
   nav: () => nav,
   isGa: () => aircraft?.kind === 'cessna',
   tune: (hz) => source.tuneCom1(hz),
   squawk: (code) => source.setSquawk(code),
   speak: (text) => { if (voice.enabled) pc.say(text, voice.volume, 'atc'); },
+  hush: () => pc.hush(),
+  ears,
   replan: (arr, rwy) => {
     if (!nav || !plan || !latestFlight) throw new Error('경로가 없습니다');
     const p = replan(nav, plan, { arr, rwy }, { lat: latestFlight.lat, lon: latestFlight.lon, next: progress?.next ?? 1, onGround: latestFlight.onGround }, aircraft?.kind === 'cessna');
@@ -133,7 +139,7 @@ const atc = new AtcService({
 atc.on('change', () => { atcDirty = true; });
 // 관제 확인용 모의 비행 (--mock-flight=route)
 if (source instanceof MockSource && args.includes('--mock-flight=route')) {
-  source.routeFlight = new RouteFlight({ plan: () => plan, next: () => progress?.next ?? 1, atc: () => atc.pilot }, Number(args.find((a) => a.startsWith('--mock-speed='))?.split('=')[1]) || 15);
+  source.routeFlight = new RouteFlight({ plan: () => plan, next: () => progress?.next ?? 1, gate: () => (plan ? taxiNet(nav, plan.dep.icao)?.gate() ?? null : null), atc: () => atc.pilot }, Number(args.find((a) => a.startsWith('--mock-speed='))?.split('=')[1]) || 15);
 }
 
 const voiceMessage = (): VoiceMessage => ({ type: 'voice', settings: voice, learning, family: familyOf(aircraft?.kind), pcAvailable: pc.available });
@@ -265,11 +271,21 @@ function handleMapNav(url: URL, res: ServerResponse): void {
   sendJson(res, 200, nav.mapItems(s, w, n, e));
 }
 
+// --- HTTP API: 공항 유도로 지도 (?icao=) ---
+function handleMapTaxi(url: URL, res: ServerResponse): void {
+  const icao = url.searchParams.get('icao') ?? '';
+  if (!/^[A-Z0-9]{2,5}$/.test(icao)) return sendJson(res, 400, { error: '공항이 잘못됐습니다' });
+  const net = taxiNet(nav, icao);
+  if (net) sendJson(res, 200, net.map());
+  else sendJson(res, 404, { error: '유도로 데이터가 없습니다' });
+}
+
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   const path = url.pathname;
   if (path === '/api/route') void handleRoute(req, res);
   else if (path === '/api/map/nav') handleMapNav(url, res);
+  else if (path === '/api/map/taxi') handleMapTaxi(url, res);
   else void serveStatic(req, res);
 });
 
@@ -295,15 +311,21 @@ wss.on('connection', (ws, req) => {
   send(ws, { type: 'mcdu', data: mcdu.state() });
   send(ws, { type: 'atc', data: atc.state() });
   send(ws, { type: 'switches', data: latestSwitches, load: simWeights });
+  let talking = false;
   ws.on('message', (raw) => {
     const cmd = parseCommand(raw.toString());
+    if (cmd?.name === 'atc.listen') talking = cmd.on;
     if (cmd && cmd.name.startsWith('voice.')) handleVoice(cmd as Extract<Command, { name: `voice.${string}` }>);
     else if (cmd && cmd.name.startsWith('mcdu.')) mcdu.handle(cmd as Extract<Command, { name: `mcdu.${string}` }>);
     else if (cmd && cmd.name.startsWith('atc.')) atc.handle(cmd as Extract<Command, { name: `atc.${string}` }>);
     else if (cmd) source.execute(cmd);
     else console.warn('[ws] 잘못된 메시지 무시:', raw.toString().slice(0, 200));
   });
-  ws.on('close', () => console.log(`[ws] 클라이언트 종료: ${req.socket.remoteAddress}`));
+  ws.on('close', () => {
+    // 누른 채로 접속이 끊기면 마이크를 닫는다
+    if (talking) atc.handle({ name: 'atc.listen', on: false });
+    console.log(`[ws] 클라이언트 종료: ${req.socket.remoteAddress}`);
+  });
 });
 
 const FCU_TARGETS = new Set(['spd', 'hdg', 'alt', 'vs']);
@@ -343,6 +365,8 @@ function parseCommand(text: string): Command | null {
     case 'atc.reply':
     case 'atc.unable':
       return Number.isInteger(c.id) ? c : null;
+    case 'atc.listen':
+      return typeof c.on === 'boolean' ? c : null;
     case 'atc.repeat':
     case 'atc.tune':
       return c;
@@ -458,6 +482,7 @@ server.listen(port, () => {
   }
   console.log(`  http://localhost:${port} (이 PC)`);
   source.start();
+  ears.open();
   void loadRouteData();
   void loadVoice(voiceFile).then((v) => { voice = v; broadcast(voiceMessage()); });
 });
@@ -494,6 +519,7 @@ function shutdown(): void {
   mcduLink?.stop();
   launcher?.stop();
   pc.stop();
+  ears.close();
   server.close();
   process.exit(0);
 }

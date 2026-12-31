@@ -27,10 +27,12 @@ export function spoken(text: string, callsign: string): string {
   return text
     .split(callsign).join(spokenCallsign(callsign))
     .replace(/flight level (\d+)/g, (_, n: string) => `flight level ${digits(n)}`)
-    .replace(/runway (\d{1,2})([LRC]?)/g, (_, n: string, s: string) => `runway ${digits(n)}${RWY_SIDE[s] ?? ''}`)
+    .replace(/(runway) (\d{1,2})([LRC]?)/gi, (_, w: string, n: string, s: string) => `${w} ${digits(n)}${RWY_SIDE[s] ?? ''}`)
     .replace(/(\d{3})\.(\d{3})/g, (_, a: string, b: string) => `${digits(a)} decimal ${digits(b.replace(/0{1,2}$/, ''))}`)
     .replace(/(squawk|QNH|wind) (\d+)/gi, (_, w: string, n: string) => `${w} ${digits(n)}`)
     .replace(/ at (\d+)/g, (_, n: string) => ` at ${digits(n)}`)
+    .replace(/via ((?:[A-Z]{1,2}\d{0,2}[A-Z]?(?![A-Z0-9])(?:, (?!QNH))?)+)/g, (_, l: string) => `via ${l.split(', ').map(digits).join(', ')}`)
+    .replace(/(gate|stand) ([A-Z]?\d+)/g, (_, w: string, n: string) => `${w} ${digits(n)}`)
     .replace(/(\d+),(\d{3}) feet/g, '$1$2 feet')
     .replace(/\b(ILS|RNAV|LOC|VOR|NDB|GLS)-([A-Z])\b/g, (_, t: string, s: string) => `${t} ${LETTER[s]}`)
     .replace(/\b([A-Z]{2,5})(\d)([A-Z]?)\b/g, (_, n: string, d: string, s: string) => `${ident(n)} ${digits(d + s)}`)

@@ -60,7 +60,8 @@ export const aloud = (say: string, callsign: string) =>
   spoken(say, callsign).replace(/(\d+) feet/g, (_, n: string) => `${feet(Number(n))[0].join(' ')} feet`);
 
 // 화면에 보이는 복창 문장에서 비교할 값을 뽑는다
-export function expected(say: string): Expected[] {
+export function expected(text: string, callsign: string): Expected[] {
+  const say = text.split(callsign).join('');   // 등록번호를 유도로 이름으로 보지 않게
   const found: Array<Expected & { at: number }> = [];
   const add = (re: RegExp, f: (m: RegExpExecArray) => Expected | null) => {
     for (const m of say.matchAll(re)) { const e = f(m as RegExpExecArray); if (e) found.push({ ...e, at: m.index }); }
@@ -80,7 +81,7 @@ export function expected(say: string): Expected[] {
     return { label: m[0], en: m[0], seqs: [[...seq(m[1]), 'decimal', ...seq(b)]], probe: around('decimal') };
   });
   add(/QNH (\d+)/g, (m) => ({ label: `QNH ${m[1]}`, en: m[0], seqs: [seq(m[1])], probe: after('h') }));
-  add(/via ((?:[A-Z]{1,2}\d{0,2}[A-Z]?(?![A-Z0-9])(?:, (?!QNH))?)+)/g, (m) => {
+  add(/via ((?:[A-Z]{1,2}\d{0,2}[A-Z]?(?![A-Za-z0-9])(?:, (?!QNH))?)+)/g, (m) => {
     const list = m[1].split(', ').filter(Boolean);
     return list.length ? { label: list.join(' → '), en: `via ${list.join(', ')}`, seqs: [list.flatMap(seq)], probe: after('via') } : null;
   });

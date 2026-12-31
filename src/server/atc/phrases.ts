@@ -1,3 +1,5 @@
+import type { SimCallsign } from '../sim/source.js';
+
 // 관제 문장: 화면에 보이는 영어 → 음성용 영어(숫자를 하나씩, 항공사 호출 이름), 고도·주파수 표기
 
 const DIGIT = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'niner'];
@@ -15,7 +17,21 @@ export const digits = (s: string) => [...s].map((c) => (/\d/.test(c) ? DIGIT[Num
 export const freqText = (hz: number) => (hz / 1e6).toFixed(3);
 const RWY_SIDE: Record<string, string> = { L: ' left', R: ' right', C: ' center' };
 
+// MSFS에 설정한 항공사 · 편명 → 콜사인. 둘 중 하나라도 없으면 등록번호 (모두 없으면 null)
+export function simCallsign(id: SimCallsign): string | null {
+  const clean = (s: string) => (/[:]|^\$/.test(s) ? '' : s.replace(/[^A-Za-z0-9 ]/g, '').replace(/ +/g, ' ').trim());   // TT:… 는 번역 전 이름표
+  const airline = clean(id.airline), flight = clean(id.flight).replace(/ /g, '').toUpperCase(), tail = clean(id.tail).replace(/ /g, '').toUpperCase();
+  if (airline && flight) {
+    if (/^[A-Za-z]{3}$/.test(airline)) return airline.toUpperCase() + flight;
+    // KOREAN AIR → Korean Air (모두 대문자면 음성이 한 글자씩 읽을 수 있다)
+    return `${airline.split(' ').map((w) => (w.length > 2 && w === w.toUpperCase() ? w[0] + w.slice(1).toLowerCase() : w)).join(' ')} ${flight}`;
+  }
+  return tail || null;
+}
+
 function spokenCallsign(cs: string): string {
+  const named = /^(.*[A-Za-z].*) (\w+)$/.exec(cs);
+  if (named) return `${named[1]} ${digits(named[2])}`;
   const m = /^([A-Z]{3})(\d.*)$/.exec(cs);
   return m && AIRLINE[m[1]] ? `${AIRLINE[m[1]]} ${digits(m[2])}` : digits(cs);
 }
@@ -31,7 +47,7 @@ export function spoken(text: string, callsign: string): string {
     .replace(/(\d{3})\.(\d{3})/g, (_, a: string, b: string) => `${digits(a)} decimal ${digits(b.replace(/0{1,2}$/, ''))}`)
     .replace(/(squawk|QNH|wind) (\d+)/gi, (_, w: string, n: string) => `${w} ${digits(n)}`)
     .replace(/ at (\d+)/g, (_, n: string) => ` at ${digits(n)}`)
-    .replace(/via ((?:[A-Z]{1,2}\d{0,2}[A-Z]?(?![A-Z0-9])(?:, (?!QNH))?)+)/g, (_, l: string) => `via ${l.split(', ').map(digits).join(', ')}`)
+    .replace(/via ((?:[A-Z]{1,2}\d{0,2}[A-Z]?(?![A-Za-z0-9])(?:, (?!QNH))?)+)/g, (_, l: string) => `via ${l.split(', ').map(digits).join(', ')}`)
     .replace(/(gate|stand) ([A-Z]?\d+)/g, (_, w: string, n: string) => `${w} ${digits(n)}`)
     .replace(/(\d+),(\d{3}) feet/g, '$1$2 feet')
     .replace(/\b(ILS|RNAV|LOC|VOR|NDB|GLS)-([A-Z])\b/g, (_, t: string, s: string) => `${t} ${LETTER[s]}`)

@@ -36,6 +36,7 @@ import { savePln } from './route/pln.js';
 import { CalloutEngine } from './voice/callouts.js';
 import { PcSpeaker } from './voice/pc-speaker.js';
 import { FakeRecognizer, WindowsRecognizer } from './voice/recognizer.js';
+import { simCallsign } from './atc/phrases.js';
 import { taxiNet } from './route/taxi.js';
 import { DEFAULT_VOICE, familyOf, isOn, loadVoice, mergeVoice, saveVoice } from './voice/settings.js';
 import { FakeFbwMcdu } from './mcdu/fake-fbw.js';
@@ -425,6 +426,7 @@ source.on('autopilot', (state) => {
   apDirty = true;
 });
 source.on('radio', (state) => atc.setRadio(state));
+source.on('callsign', (id) => atc.setCallsign(simCallsign(id)));
 source.on('joystick', (device, button) => {
   if (learning) {
     learning = false;

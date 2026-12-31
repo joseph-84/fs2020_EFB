@@ -13,7 +13,7 @@ const STEPS = ['clr', 'ground', 'wait', 'dep', 'ctr', 'arr', 'arr2', 'final', 'l
 type Step = typeof STEPS[number];
 const at = (s: Step) => STEPS.indexOf(s);
 
-const DEFAULT_CALLSIGN = 'HL7201';     // SimBrief 편명이 없을 때
+const DEFAULT_CALLSIGN = 'HL7201';     // SimBrief 편명도 MSFS 콜사인도 없을 때
 const DEP_CEILING = 18000;             // 출발 관제가 주는 최고 고도
 const REPLY_GAP_MS = 2500;             // 복창 뒤 관제가 다시 말하기까지
 const REPEAT_MS = 30_000;              // 응답이 없으면 다시 부른다 (최대 2번)
@@ -145,6 +145,15 @@ export class AtcService extends EventEmitter<{ change: [] }> {
     this.changed();
   }
 
+  // MSFS에 설정한 콜사인. 아직 교신 전이면 버튼 문장도 새 이름으로 다시 만든다
+  private simCs: string | null = null;
+  setCallsign(cs: string | null): void {
+    if (cs === this.simCs) return;
+    this.simCs = cs;
+    if (this.step === 'clr' && !this.call && !this.timer && !this.log.length) this.reset();
+    else this.changed();
+  }
+
   setRadio(r: RadioState): void {
     this.radio = r;
     this.changed();
@@ -253,7 +262,7 @@ export class AtcService extends EventEmitter<{ change: [] }> {
   }
 
   private get crz(): number { return this.plan?.crzAlt ?? 10000; }
-  private get cs(): string { return this.plan?.prep.flightNo ?? DEFAULT_CALLSIGN; }
+  private get cs(): string { return this.plan?.prep.flightNo ?? this.simCs ?? DEFAULT_CALLSIGN; }
   // 전이 고도는 도착지가 있으면 도착지 값을 (대부분 같은 나라라 같다)
   private get ta(): number { return this.plan?.prep.dep.transAlt ?? 18000; }
   private en(ft: number): string { return altEn(ft, this.ta); }
@@ -755,7 +764,7 @@ export class AtcService extends EventEmitter<{ change: [] }> {
     if (this.listening || !say || !this.deps.ears.available) return;
     this.deps.hush();
     this.voiceMsg = null;
-    const items = expected(say);
+    const items = expected(say, this.cs);
     this.heard = { text: '', items: check(items, '', false, this.cs) };
     this.listening = { id: this.id, items, timer: setTimeout(() => this.listen(false), LISTEN_MAX_MS) };
     this.deps.ears.start(vocabulary(say, this.cs), aloud(say, this.cs));

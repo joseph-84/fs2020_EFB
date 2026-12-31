@@ -13,7 +13,11 @@ export interface SimSourceEvents {
   wasm: [state: WasmState];
   switches: [values: SwitchValues];
   radio: [state: RadioState];
+  callsign: [id: SimCallsign];
 }
+
+// MSFS 항공기 사용자 지정에 넣은 값 (비어 있을 수 있다)
+export interface SimCallsign { airline: string; flight: string; tail: string }
 
 // 관제에 쓰는 무전기·기압 값
 export interface RadioState {

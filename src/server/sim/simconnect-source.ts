@@ -19,8 +19,8 @@ const APP_NAME = 'Tablet EFB Bridge';
 const RETRY_MS = 5000;
 const LB_TO_KG = 0.45359237;
 
-enum Def { Flight = 1, Title = 2, Autopilot = 3, Switches = 4, FbwSwitches = 5, Radio = 6 }
-enum Req { Flight = 1, Title = 2, Autopilot = 3, Switches = 4, FbwSwitches = 5, Radio = 6 }
+enum Def { Flight = 1, Title = 2, Autopilot = 3, Switches = 4, FbwSwitches = 5, Radio = 6, Callsign = 7 }
+enum Req { Flight = 1, Title = 2, Autopilot = 3, Switches = 4, FbwSwitches = 5, Radio = 6, Callsign = 7 }
 
 // 조이스틱 버튼 (체크리스트 다음 항목). 조이스틱 4개 × 버튼 32개를 모두 받아 두고 설정된 버튼만 쓴다.
 // maskable=false라 버튼은 시뮬레이터에서도 원래대로 동작한다
@@ -190,6 +190,9 @@ export class SimConnectSource extends SimSource {
       handle.addToDataDefinition(Def.Radio, name, unit, SimConnectDataType.FLOAT64);
     }
     handle.addToDataDefinition(Def.Title, 'TITLE', null, SimConnectDataType.STRING256);
+    handle.addToDataDefinition(Def.Callsign, 'ATC AIRLINE', null, SimConnectDataType.STRING64);
+    handle.addToDataDefinition(Def.Callsign, 'ATC FLIGHT NUMBER', null, SimConnectDataType.STRING8);
+    handle.addToDataDefinition(Def.Callsign, 'ATC ID', null, SimConnectDataType.STRING32);
     // 체크리스트 자동 체크용 스위치: 1초마다, 바뀔 때만
     for (const [, name, unit] of SWITCH_VARS) {
       handle.addToDataDefinition(Def.Switches, name, unit, SimConnectDataType.FLOAT64);
@@ -205,6 +208,8 @@ export class SimConnectSource extends SimSource {
     handle.requestDataOnSimObject(Req.Switches, Def.Switches, SimConnectConstants.OBJECT_ID_USER,
       SimConnectPeriod.SECOND, DataRequestFlag.DATA_REQUEST_FLAG_CHANGED);
     handle.requestDataOnSimObject(Req.Radio, Def.Radio, SimConnectConstants.OBJECT_ID_USER,
+      SimConnectPeriod.SECOND, DataRequestFlag.DATA_REQUEST_FLAG_CHANGED);
+    handle.requestDataOnSimObject(Req.Callsign, Def.Callsign, SimConnectConstants.OBJECT_ID_USER,
       SimConnectPeriod.SECOND, DataRequestFlag.DATA_REQUEST_FLAG_CHANGED);
     // 기체 이름: 바뀔 때만
     handle.requestDataOnSimObject(Req.Title, Def.Title, SimConnectConstants.OBJECT_ID_USER,
@@ -239,6 +244,10 @@ export class SimConnectSource extends SimSource {
         } else if (recv.requestID === Req.Radio) {
           const [com, xpdr, baroMb, seaLevelMb, magVar] = RADIO_VARS.map(() => recv.data.readFloat64());
           this.emit('radio', { com1Hz: Math.round(com * 1e6), squawk: String(Math.round(xpdr)).padStart(4, '0'), baroMb, seaLevelMb, magVar });
+        } else if (recv.requestID === Req.Callsign) {
+          const id = { airline: recv.data.readString64(), flight: recv.data.readString8(), tail: recv.data.readString32() };
+          console.log(`[simconnect] 콜사인: 항공사 "${id.airline}" · 편명 "${id.flight}" · 등록번호 "${id.tail}"`);
+          this.emit('callsign', id);
         } else if (recv.requestID === Req.Title) {
           const info = classifyAircraft(recv.data.readString256());
           console.log(`[simconnect] 기체: ${info.title} (${info.kind})`);

@@ -619,7 +619,7 @@ tr[data-state="next"] .route-ident__tag { font-weight: 700; color: var(--bg); ba
   height: 96px;
   flex-shrink: 0;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   background: var(--bar);
   border-top: 1px solid var(--border);
 }
@@ -839,3 +839,94 @@ tr[data-state="next"] .route-ident__tag { font-weight: 700; color: var(--bg); ba
 @keyframes loc-pulse { 0%, 100% { stroke-opacity: 1; } 50% { stroke-opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .loc-hl { animation: none; } }
 .loc-num--2 { fill: var(--cyan); }
+
+/* ATC: 버튼 응답형 IFR 관제 (디자인 시안 승인 2026-12-31) */
+.content:has(> .view--atc:not([hidden])) { padding: 20px 24px; }
+.view--atc:not([hidden]) { display: flex; flex-direction: column; gap: 16px; }
+.view--atc [hidden] { display: none; }
+.atc-stages { height: 84px; flex-shrink: 0; padding: 0 18px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; align-items: center; }
+.atc-stage { display: flex; flex-direction: column; gap: 6px; color: var(--muted); }
+.atc-stage__bar { height: 5px; border-radius: 3px; background: var(--border); }
+.atc-stage__label { font-size: 14px; font-weight: 700; letter-spacing: 1px; }
+.atc-stage__freq { font-size: 15px; }
+.atc-stage[data-state="past"] .atc-stage__bar { background: #3B6E52; }
+.atc-stage[data-state="current"] { color: var(--cyan); }
+.atc-stage[data-state="current"] .atc-stage__bar { background: var(--cyan); }
+.atc-body { flex: 1; min-height: 0; display: flex; gap: 20px; }
+.atc-left { width: 400px; flex-shrink: 0; display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+.atc-station { flex-shrink: 0; padding: 18px 22px; gap: 6px; }
+.atc-station__head { display: flex; justify-content: space-between; font-size: 15px; font-weight: 700; color: var(--muted); }
+.atc-com[data-kind="ok"] { color: var(--green); }
+.atc-com[data-kind="warn"] { color: var(--amber); }
+.atc-station__name { font-size: 24px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.atc-station__freq { font-size: 50px; line-height: 1.15; font-weight: 700; color: var(--cyan); }
+.atc-station__next { font-size: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.atc-tune { height: 48px; margin-top: 6px; border-radius: 10px; border: 1px solid var(--amber); background: #2A2312; color: var(--amber); font-size: 16px; font-weight: 700; }
+.atc-values { flex: 1; min-height: 0; padding: 16px 22px; gap: 0; }
+.atc-values__title { font-size: 15px; font-weight: 700; color: var(--muted); padding-bottom: 6px; }
+.atc-value { flex: 1; min-height: 0; display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border); white-space: nowrap; }
+.atc-value__label { width: 96px; flex-shrink: 0; font-size: 16px; color: var(--muted); }
+.atc-value__value { flex: 1; min-width: 0; font-size: 24px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.atc-value:nth-child(4) .atc-value__value { color: var(--amber); }
+.atc-value[data-warn="true"] .atc-value__value { color: var(--red); }
+.atc-value__note { font-size: 15px; font-weight: 700; color: var(--muted); }
+.atc-value__note[data-kind="ok"] { color: var(--green); }
+.atc-value__note[data-kind="warn"] { color: var(--amber); }
+.atc-value__note[data-kind="bad"] { color: var(--red); }
+.atc-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; position: relative; }
+.atc-log { flex: 1; min-height: 0; padding: 20px 24px; gap: 14px; justify-content: flex-end; overflow: hidden; }
+.atc-log[data-warn="true"] { border-color: var(--red); }
+.atc-past { display: flex; flex-direction: column; gap: 14px; }
+.atc-line { display: flex; gap: 14px; font-size: 17px; color: var(--muted); }
+.atc-line__who { width: 170px; flex-shrink: 0; font-weight: 700; color: var(--cyan); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.atc-line[data-mine="true"] .atc-line__who { color: var(--amber); }
+.atc-line__text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.atc-now { border-top: 1px solid var(--border); padding-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+.atc-now__who { font-size: 16px; font-weight: 700; color: var(--cyan); }
+.atc-log[data-warn="true"] .atc-now__who { color: var(--red); }
+.atc-now__en { font-size: 27px; line-height: 1.4; font-weight: 700; }
+.atc-now__ko { font-size: 18px; line-height: 1.5; color: #C9CED8; }
+.atc-now__ko[data-kind="warn"] { color: var(--amber); }
+.atc-answer { flex-shrink: 0; padding: 18px 20px; gap: 12px; }
+.atc-main {
+  min-height: 104px; border: none; border-radius: 14px; background: var(--amber); color: var(--bg); padding: 12px 24px;
+  display: flex; flex-direction: column; justify-content: center; gap: 6px; text-align: left;
+}
+.atc-main:disabled { background: var(--raised); color: var(--muted); cursor: default; filter: none; }
+.atc-main__label { font-size: 23px; font-weight: 700; }
+.atc-main__say { font-size: 17px; line-height: 1.35; }
+.atc-sub { display: flex; gap: 12px; }
+.atc-btn { flex: 1; height: 64px; border-radius: 12px; border: 1px solid var(--border); background: var(--raised); font-size: 18px; font-weight: 700; }
+.atc-btn--more { border-color: var(--cyan); color: var(--cyan); }
+.atc-btn:disabled { opacity: 0.4; cursor: default; filter: none; }
+.atc-menu { position: absolute; left: 0; right: 0; bottom: 98px; background: var(--raised); border: 1px solid var(--cyan); border-radius: 18px; padding: 22px 24px; display: flex; flex-direction: column; gap: 16px; }
+.atc-menu__head { display: flex; align-items: center; justify-content: space-between; }
+.atc-menu__title { font-size: 22px; font-weight: 700; }
+.atc-menu__close { height: 48px; padding: 0 20px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); font-size: 16px; font-weight: 700; }
+.atc-menu__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.atc-menu__item { height: 92px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); padding: 0 18px; text-align: left; display: flex; flex-direction: column; justify-content: center; gap: 6px; font-size: 19px; font-weight: 700; }
+.atc-menu__item:disabled { opacity: 0.4; cursor: default; filter: none; }
+.atc-menu__note { font-size: 15px; font-weight: 400; color: var(--muted); }
+/* 다른 탭 위의 호출 띠 */
+.atc-call { height: 100px; flex-shrink: 0; padding: 0 24px; display: flex; align-items: center; gap: 18px; background: #10202B; border-bottom: 1px solid var(--cyan); }
+.atc-call[hidden] { display: none; }
+.atc-call[data-warn="true"] { background: #2B1416; border-color: var(--red); }
+.atc-call__main { flex: 1; min-width: 0; height: 100%; border: none; background: none; padding: 0; text-align: left; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+.atc-call__who { font-size: 15px; font-weight: 700; color: var(--cyan); }
+.atc-call[data-warn="true"] .atc-call__who { color: var(--red); }
+.atc-call__text { font-size: 20px; line-height: 1.3; font-weight: 700; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.atc-call__reply { height: 68px; padding: 0 32px; border: none; border-radius: 12px; background: var(--amber); color: var(--bg); font-size: 21px; font-weight: 700; }
+.atc-call__repeat { flex: none; height: 68px; padding: 0 22px; }
+.tab__badge { background: var(--amber); color: var(--bg); border-radius: 10px; padding: 2px 9px; margin-left: 8px; font-size: 14px; letter-spacing: 0; }
+.tab__badge[hidden] { display: none; }
+/* 호출 띠가 뜨면 높이가 꽉 찬 화면(FLY · MCDU)을 띠 높이만큼 줄인다 */
+.atc-call:not([hidden]) ~ .content:has(> .view--fly:not([hidden])),
+.atc-call:not([hidden]) ~ .content:has(> .view--mcdu:not([hidden])) { padding-top: 12px; padding-bottom: 12px; }
+.atc-call:not([hidden]) ~ .content .fly-info { height: 112px; }
+.atc-call:not([hidden]) ~ .content .fly-info .phase-steps { display: none; }
+.atc-call:not([hidden]) ~ .content .view--fly, .atc-call:not([hidden]) ~ .content .fly-fcu { gap: 12px; }
+.atc-call:not([hidden]) ~ .content .fcu-card { padding: 14px 18px; gap: 10px; }
+.atc-call:not([hidden]) ~ .content .fcu-screen { height: 92px; }
+.atc-call:not([hidden]) ~ .content .mcdu-pad { padding: 10px 18px; gap: 8px; }
+.atc-call:not([hidden]) ~ .content .mcdu-fkeys, .atc-call:not([hidden]) ~ .content .mcdu-digits, .atc-call:not([hidden]) ~ .content .mcdu-alpha { gap: 4px; }
+.atc-call:not([hidden]) ~ .content .mcdu-key { height: 35px; }

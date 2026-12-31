@@ -8,13 +8,19 @@ $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $v = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like 'en-*' } | Select-Object -First 1
 if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }
 $s.Rate = 1
+# 관제사는 따로 말한다: 콜아웃이 관제 지시를 끊지 않게. 영어 음성이 둘 이상이면 다른 목소리
+$a = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$v2 = $a.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like 'en-*' } | Select-Object -Last 1
+if ($v2) { $a.SelectVoice($v2.VoiceInfo.Name) }
+$a.Rate = 1
 while ($true) {
   $line = [Console]::In.ReadLine()
   if ($line -eq $null) { break }
-  $parts = $line.Split([char]9, 2)
-  $s.Volume = [int]$parts[0]
-  $s.SpeakAsyncCancelAll()
-  $s.SpeakAsync($parts[1]) | Out-Null
+  $parts = $line.Split([char]9, 3)
+  $t = if ($parts[1] -eq 'atc') { $a } else { $s }
+  $t.Volume = [int]$parts[0]
+  $t.SpeakAsyncCancelAll()
+  $t.SpeakAsync($parts[2]) | Out-Null
 }
 `;
 
@@ -22,13 +28,13 @@ export class PcSpeaker {
   private proc: ChildProcessWithoutNullStreams | null = null;
   readonly available = process.platform === 'win32';
 
-  say(text: string, volume: number): void {
+  say(text: string, volume: number, channel: 'callout' | 'atc' = 'callout'): void {
     if (!this.available) {
       console.log(`[voice] (게임 PC 음성은 Windows에서만) ${text}`);
       return;
     }
     if (!this.proc) this.start();
-    this.proc?.stdin.write(`${Math.round(volume)}\t${text.replace(/[\r\n\t]/g, ' ')}\n`);
+    this.proc?.stdin.write(`${Math.round(volume)}\t${channel}\t${text.replace(/[\r\n\t]/g, ' ')}\n`);
   }
 
   private start(): void {

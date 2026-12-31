@@ -55,6 +55,21 @@ class MinHeap {
   get size(): number { return this.a.length; }
 }
 
+export interface ComRow { type: string; freq: number; name: string }
+
+// 경계 다각형: 점 개수(uint32) 뒤에 경도·위도(float32)가 빅엔디언으로 이어진다
+function inPolygon(p: LatLon, geometry: Uint8Array | null): boolean {
+  if (!geometry || geometry.byteLength < 28) return false;
+  const v = new DataView(geometry.buffer, geometry.byteOffset, geometry.byteLength);
+  const n = Math.min(v.getUint32(0), Math.floor((geometry.byteLength - 4) / 8));
+  let inside = false;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = v.getFloat32(4 + i * 8), yi = v.getFloat32(8 + i * 8), xj = v.getFloat32(4 + j * 8), yj = v.getFloat32(8 + j * 8);
+    if (yi > p.lat !== yj > p.lat && p.lon < ((xj - xi) * (p.lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 export interface RunwayEnd { id: string; hdg: number; ils: string | null; ilsFreq: string | null; takeoff: boolean; landing: boolean; length: number }
 
 export interface Airport {
@@ -132,6 +147,29 @@ export class NavDb {
 
   // ---------- 지도 ----------
   // 지도 화면 범위 안의 공항(활주로 3000ft 이상, 긴 순서)과 VOR/NDB
+  // 공항 관제 주파수 (Hz). type: C 허가 · G 지상 · T 타워 · D 출발 · A 접근 …
+  coms(icao: string): ComRow[] {
+    return this.q(`select c.type, c.frequency, c.name from com c join airport a on a.airport_id = c.airport_id where a.ident = ? order by c.com_id`, icao)
+      .map((r) => ({ type: r.type, freq: r.frequency, name: r.name ?? '' }));
+  }
+
+  // 이 위치를 맡는 항로 관제소 (경계 다각형 기준)
+  centerAt(p: LatLon): { name: string; freq: number } | null {
+    const rows = this.q(`select com_name, com_frequency, geometry from boundary where type = 'C' and com_frequency > 0
+        and min_lonx <= ? and max_lonx >= ? and min_laty <= ? and max_laty >= ?`, p.lon, p.lon, p.lat, p.lat);
+    const r = rows.find((x) => inPolygon(p, x.geometry));
+    return r ? { name: r.com_name ?? 'Radar', freq: r.com_frequency * 1000 } : null;
+  }
+
+  // 회항 후보: ILS가 있고 활주로가 충분히 긴 가까운 공항
+  diversions(p: LatLon, minRwyFt: number, limit = 5): Array<{ icao: string; name: string; dist: number }> {
+    const dLat = 3, dLon = 3 / Math.max(0.2, Math.cos(rad(p.lat)));
+    return this.q(`select ident, name, lonx, laty from airport where longest_runway_length >= ? and num_runway_end_ils > 0 and is_closed = 0 and is_military = 0
+        and lonx between ? and ? and laty between ? and ?`, minRwyFt, p.lon - dLon, p.lon + dLon, p.lat - dLat, p.lat + dLat)
+      .map((r) => ({ icao: r.ident as string, name: r.name as string, dist: distNm(p, { lat: r.laty, lon: r.lonx }) }))
+      .sort((a, b) => a.dist - b.dist).slice(0, limit);
+  }
+
   mapItems(s: number, w: number, n: number, e: number, limit = 300): MapNavItem[] {
     const box = [s, n, w, e] as const;
     const apts = this.q(`select ident, laty, lonx from airport where laty between ? and ? and lonx between ? and ?

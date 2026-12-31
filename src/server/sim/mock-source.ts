@@ -1,7 +1,8 @@
 import { classifyAircraft } from '../aircraft.js';
 import type { AircraftAdapter } from '../adapters/adapter.js';
 import type { SwitchValues } from '../../shared/protocol.js';
-import { SimSource } from './source.js';
+import type { RouteFlight } from './mock-route.js';
+import { SimSource, type RadioState } from './source.js';
 
 export type MockAircraft = 'a320' | 'fbw' | 'cessna' | 'c152';
 
@@ -65,6 +66,10 @@ export class MockSource extends SimSource {
   private ticks = 0;
   private rateIdx = 2;
   private vars: Record<string, number>;
+
+  // --mock-flight=route: ROUTE 경로와 관제 허가를 따라가는 비행 (없으면 3분 반복 비행)
+  routeFlight: RouteFlight | null = null;
+  private readonly radio: RadioState = { com1Hz: 122_800_000, squawk: '2000', baroMb: 1013, seaLevelMb: 1021, magVar: -8 };
 
   constructor(private readonly aircraft: MockAircraft = 'a320') {
     super();
@@ -135,6 +140,8 @@ export class MockSource extends SimSource {
 
   protected sendEvent(event: string, value: number): void {
     console.log(`[mock] 이벤트 ${event}${value ? ` = ${value | 0}` : ''}`);
+    if (event === 'COM_RADIO_SET_HZ') { this.radio.com1Hz = value; return; }
+    if (event === 'XPNDR_SET') { this.radio.squawk = value.toString(16).padStart(4, '0'); return; }
     if (this.aircraft === 'fbw' && this.fbwEvent(event)) return;
     if (event in SET_EVENTS) this.vars[SET_EVENTS[event]] = value | 0; // DWORD → int32
     else if (event in TOGGLE_EVENTS) this.vars[TOGGLE_EVENTS[event]] = this.vars[TOGGLE_EVENTS[event]] ? 0 : 1;
@@ -208,8 +215,10 @@ export class MockSource extends SimSource {
       agl,
       lat,
       lon,
-      spoilers: this.t > 139 && this.t < 165 ? 1 : 0
+      spoilers: this.t > 139 && this.t < 165 ? 1 : 0,
+      ...(this.routeFlight?.tick(this.adapter?.targetAltitude() ?? this.vars['AUTOPILOT ALTITUDE LOCK VAR'] ?? 0) ?? {})
     });
+    if (this.ticks % 10 === 0) this.emit('radio', { ...this.radio });
     // 스위치는 1초마다 (실제 SimConnect도 1초 주기)
     if (this.ticks++ % 10 === 0) this.emit('switches', mockSwitches(this.t, this.aircraft === 'fbw'));
     if (this.adapter) {

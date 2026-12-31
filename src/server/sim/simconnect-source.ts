@@ -19,8 +19,8 @@ const APP_NAME = 'Tablet EFB Bridge';
 const RETRY_MS = 5000;
 const LB_TO_KG = 0.45359237;
 
-enum Def { Flight = 1, Title = 2, Autopilot = 3, Switches = 4, FbwSwitches = 5 }
-enum Req { Flight = 1, Title = 2, Autopilot = 3, Switches = 4, FbwSwitches = 5 }
+enum Def { Flight = 1, Title = 2, Autopilot = 3, Switches = 4, FbwSwitches = 5, Radio = 6 }
+enum Req { Flight = 1, Title = 2, Autopilot = 3, Switches = 4, FbwSwitches = 5, Radio = 6 }
 
 // 조이스틱 버튼 (체크리스트 다음 항목). 조이스틱 4개 × 버튼 32개를 모두 받아 두고 설정된 버튼만 쓴다.
 // maskable=false라 버튼은 시뮬레이터에서도 원래대로 동작한다
@@ -50,6 +50,15 @@ const FLIGHT_VARS: Array<[string, string, keyof FlightData]> = [
   ['PLANE LATITUDE', 'degrees', 'lat'],
   ['PLANE LONGITUDE', 'degrees', 'lon'],
   ['SPOILERS HANDLE POSITION', 'percent over 100', 'spoilers']
+];
+
+// 관제(ATC 탭)용 무전기·기압. RadioState로 바꿔 넘긴다
+const RADIO_VARS: Array<[string, string]> = [
+  ['COM ACTIVE FREQUENCY:1', 'MHz'],
+  ['TRANSPONDER CODE:1', 'number'],
+  ['KOHLSMAN SETTING MB:1', 'millibars'],
+  ['SEA LEVEL PRESSURE', 'millibars'],
+  ['MAGVAR', 'degrees']
 ];
 
 // MSFS에 SimConnect로 접속한다. 시뮬레이터가 꺼져 있으면 주기적으로 재접속을 시도한다.
@@ -177,6 +186,9 @@ export class SimConnectSource extends SimSource {
     for (const [name, unit] of FLIGHT_VARS) {
       handle.addToDataDefinition(Def.Flight, name, unit, SimConnectDataType.FLOAT64);
     }
+    for (const [name, unit] of RADIO_VARS) {
+      handle.addToDataDefinition(Def.Radio, name, unit, SimConnectDataType.FLOAT64);
+    }
     handle.addToDataDefinition(Def.Title, 'TITLE', null, SimConnectDataType.STRING256);
     // 체크리스트 자동 체크용 스위치: 1초마다, 바뀔 때만
     for (const [, name, unit] of SWITCH_VARS) {
@@ -191,6 +203,8 @@ export class SimConnectSource extends SimSource {
     handle.requestDataOnSimObject(Req.Flight, Def.Flight, SimConnectConstants.OBJECT_ID_USER,
       SimConnectPeriod.SIM_FRAME, DataRequestFlag.DATA_REQUEST_FLAG_DEFAULT, 0, 6);
     handle.requestDataOnSimObject(Req.Switches, Def.Switches, SimConnectConstants.OBJECT_ID_USER,
+      SimConnectPeriod.SECOND, DataRequestFlag.DATA_REQUEST_FLAG_CHANGED);
+    handle.requestDataOnSimObject(Req.Radio, Def.Radio, SimConnectConstants.OBJECT_ID_USER,
       SimConnectPeriod.SECOND, DataRequestFlag.DATA_REQUEST_FLAG_CHANGED);
     // 기체 이름: 바뀔 때만
     handle.requestDataOnSimObject(Req.Title, Def.Title, SimConnectConstants.OBJECT_ID_USER,
@@ -222,6 +236,9 @@ export class SimConnectSource extends SimSource {
           for (const [key] of FBW_SWITCH_VARS) v[key] = recv.data.readFloat64();
           this.fbwSwitches = v;
           this.emit('switches', { ...(this.stdSwitches ?? {}), ...v });
+        } else if (recv.requestID === Req.Radio) {
+          const [com, xpdr, baroMb, seaLevelMb, magVar] = RADIO_VARS.map(() => recv.data.readFloat64());
+          this.emit('radio', { com1Hz: Math.round(com * 1e6), squawk: String(Math.round(xpdr)).padStart(4, '0'), baroMb, seaLevelMb, magVar });
         } else if (recv.requestID === Req.Title) {
           const info = classifyAircraft(recv.data.readString256());
           console.log(`[simconnect] 기체: ${info.title} (${info.kind})`);

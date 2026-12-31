@@ -7,6 +7,7 @@ import {
   FLIGHT_PHASES, WS_PATH,
   type ClientMessage, type Command, type FlightData, type FlightPhase, type RouteInfo, type RouteProgress, type ServerMessage, type StatusMessage
 } from '../shared/protocol';
+import { AtcView } from './atc';
 import { ChecklistView, PHASE_LABEL } from './checklist';
 import { FcuView } from './fcu';
 import { MapView } from './map';
@@ -51,6 +52,7 @@ const prep = new PrepCards(() => {
 checklist.setCards((kind) => prep.card(kind));
 const map = new MapView($('map-view'));
 const mcdu = new McduView($('mcdu-view'), send);
+const atc = new AtcView($('atc-view'), $('atc-call'), $('atc-badge'), send, () => showTab('atc'));
 const voice = new VoiceView($('voice-btn'), $('voice-panel'), send);
 // 주소 끝 #voice: 음성 설정 패널을 연 채로 시작
 if (location.hash === '#voice') voice.openPanel();
@@ -60,7 +62,7 @@ $('simrate-down').addEventListener('click', () => send({ name: 'simrate', dir: -
 $('simrate-up').addEventListener('click', () => send({ name: 'simrate', dir: 1 }));
 
 // --- 탭 전환 ---
-type Tab = 'fly' | 'map' | 'route' | 'mcdu' | 'checklist';
+type Tab = 'fly' | 'map' | 'route' | 'atc' | 'mcdu' | 'checklist';
 const TAB_KEY = 'efb.tab';
 
 function showTab(tab: Tab): void {
@@ -70,6 +72,7 @@ function showTab(tab: Tab): void {
     else b.removeAttribute('aria-current');
   });
   map.setVisible(tab === 'map');
+  atc.setVisible(tab === 'atc');
   try { localStorage.setItem(TAB_KEY, tab); } catch { /* 저장 불가 환경 무시 */ }
 }
 
@@ -78,7 +81,7 @@ $('tabbar').addEventListener('click', (e) => {
   if (btn?.dataset.tab) showTab(btn.dataset.tab as Tab);
 });
 
-const TABS: Tab[] = ['fly', 'map', 'route', 'mcdu', 'checklist'];
+const TABS: Tab[] = ['fly', 'map', 'route', 'atc', 'mcdu', 'checklist'];
 // v1의 FCU / FLIGHT 탭은 FLY 하나로 합쳐졌다 (저장된 탭, #fcu 주소 호환)
 // PREP 탭은 체크리스트로 합쳐졌다
 const toTab = (t: string | null): Tab | null => (t === 'fcu' || t === 'flight' ? 'fly' : t === 'prep' ? 'checklist' : TABS.includes(t as Tab) ? (t as Tab) : null);
@@ -188,6 +191,7 @@ function renderFlight(d: FlightData): void {
   setInfo('fuel', fmtInt(d.fuelKg), 'KG', 'FOB');
   fcu.setFlight(d);
   map.setFlight(d);
+  atc.setFlight(d);
   const rate = $('simrate');
   setText(rate, `${d.simRate < 1 ? d.simRate : Math.round(d.simRate)}×`);
   rate.dataset.changed = String(Math.abs(d.simRate - 1) > 0.01);
@@ -198,6 +202,7 @@ function markStale(): void {
   for (const k of ['ias', 'gs', 'fuel'] as const) infoEls[k].root.classList.add('stale');
   fcu.setFlight(null);
   map.setFlight(null);
+  atc.setFlight(null);
   $('phase').hidden = true;
   phaseSteps.forEach((s) => (s.dataset.state = 'future'));
 }
@@ -266,6 +271,8 @@ function connect(): void {
       const steps = msg.data.steps;
       prep.setMcdu(steps);
       checklist.setMcdu(steps.length ? Object.fromEntries(steps.map((st) => [st.id, st.state])) : null);
+    } else if (msg.type === 'atc') {
+      atc.update(msg.data);
     } else if (msg.type === 'switches') {
       checklist.setSwitches(msg.data);
       prep.setSimLoad(msg.load);

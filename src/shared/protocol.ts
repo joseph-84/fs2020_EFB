@@ -68,7 +68,12 @@ export type Command =
   | { name: 'mcdu.key'; key: string }      // 터치 MCDU 키 하나 (MCDU_KEYS)
   | { name: 'mcdu.run'; action: 'all' | 'step' | 'stop' | 'continue' | 'retry'; step?: number }
   | { name: 'mcdu.select'; step: number }
-  | { name: 'mcdu.pauseEach'; on: boolean };
+  | { name: 'mcdu.pauseEach'; on: boolean }
+  | { name: 'atc.reply'; id: number }      // 복창 또는 조종사가 먼저 부르기 (id = 화면에 보이던 버튼)
+  | { name: 'atc.unable'; id: number }
+  | { name: 'atc.repeat' }                 // 다시 듣기
+  | { name: 'atc.tune' }                   // COM1·스쿼크 다시 맞추기
+  | { name: 'atc.request'; kind: AtcRequestKind; value?: string };
 
 // --- 음성 콜아웃 ---
 
@@ -263,6 +268,55 @@ export function mcduSpans(cell: string | undefined): McduSpan[] {
 // 표시를 뺀 글자만
 export const mcduText = (cell: string | undefined) => mcduSpans(cell).map((s) => s.text).join('');
 
+// --- ATC (버튼 응답형 IFR 관제) ---
+
+export type AtcRole = 'del' | 'gnd' | 'twr' | 'dep' | 'ctr' | 'app' | 'arrTwr' | 'arrGnd';
+export const ATC_REQUESTS = ['altitude', 'direct', 'approach', 'divert', 'goaround', 'cancel'] as const;
+export type AtcRequestKind = typeof ATC_REQUESTS[number];
+
+export interface AtcRequestItem {
+  kind: AtcRequestKind;
+  title: string;
+  note: string;
+  enabled: boolean;
+  options: Array<{ value: string; label: string }>;   // 비어 있으면 바로 요청
+}
+
+export interface AtcState {
+  ready: boolean;                 // 경로와 항법 데이터가 있어 관제를 쓸 수 있음
+  message: string | null;         // 쓸 수 없는 이유, 요청 실패 이유
+  callsign: string;
+  stations: Array<{ role: AtcRole; label: string; name: string; freq: string }>;
+  role: AtcRole | null;           // 지금 교신 중인 관제석
+  station: string;
+  freq: string;
+  next: string | null;
+  log: Array<{ who: string; text: string; mine: boolean }>;   // 오래된 것부터
+  // 관제 지시(응답 대기). warn = 고도 이탈
+  call: { en: string; ko: string; warn: boolean } | null;
+  // 조종사 차례이거나 기다리는 중일 때 안내
+  idle: { title: string; note: string } | null;
+  button: { id: number; label: string; say: string } | null;
+  canUnable: boolean;
+  requests: AtcRequestItem[];
+  values: {
+    arrival: boolean;             // true면 도착 활주로·접근을 보여 준다
+    airport: string; runway: string; procedure: string;
+    altitude: number | null;      // 허가 고도 (ft)
+    altitudeText: string;         // 숫자가 아닐 때 (절차 고도, 착륙)
+    squawk: string | null;
+    qnh: number | null;
+  };
+  transAlt: number;
+  // 시뮬레이터 실제값과 비교. null = 아직 읽지 못함
+  radio: { com: boolean | null; squawk: boolean | null; qnh: number | null };
+}
+
+export interface AtcMessage {
+  type: 'atc';
+  data: AtcState;
+}
+
 // --- 메시지 ---
 
 export interface StatusMessage {
@@ -384,7 +438,7 @@ export interface SwitchesMessage {
   load: { fuel: number; zfw: number; tow: number } | null;
 }
 
-export type ServerMessage = StatusMessage | FlightMessage | AutopilotMessage | RouteMessage | VoiceMessage | ChecklistNextMessage | McduMessage | SwitchesMessage;
+export type ServerMessage = StatusMessage | FlightMessage | AutopilotMessage | RouteMessage | VoiceMessage | ChecklistNextMessage | McduMessage | SwitchesMessage | AtcMessage;
 
 // HTTP: POST /api/route 요청 본문. simbrief(사용자명/ID) 또는 dep+arr 중 하나
 export interface RouteRequest {

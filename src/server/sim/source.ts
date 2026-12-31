@@ -12,6 +12,16 @@ export interface SimSourceEvents {
   joystick: [device: number, button: number];
   wasm: [state: WasmState];
   switches: [values: SwitchValues];
+  radio: [state: RadioState];
+}
+
+// 관제에 쓰는 무전기·기압 값
+export interface RadioState {
+  com1Hz: number;       // COM1 사용 주파수
+  squawk: string;       // 네 자리
+  baroMb: number;       // 고도계 QNH 설정
+  seaLevelMb: number;   // 실제 해면 기압
+  magVar: number;       // 동편차 +
 }
 
 // 시뮬레이터 데이터 공급원 공통 동작 (SimConnect 실연결 / 모의 데이터).
@@ -53,6 +63,15 @@ export abstract class SimSource extends EventEmitter<SimSourceEvents> {
   protected resetAircraft(): void {
     this.adapter = null;
     this.flight = null;
+  }
+
+  tuneCom1(hz: number): void {
+    this.sendEvent('COM_RADIO_SET_HZ', Math.round(hz));
+  }
+
+  // 스쿼크는 BCD16 (4271 → 0x4271)
+  setSquawk(code: string): void {
+    if (/^[0-7]{4}$/.test(code)) this.sendEvent('XPNDR_SET', parseInt(code, 16));
   }
 
   execute(cmd: Command): void {

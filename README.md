@@ -1,6 +1,6 @@
 # FS2020 태블릿 터치 EFB
 
-**상태:** FLY · MAP · ROUTE · MCDU · CHECKLIST 5개 탭, 음성 콜아웃, 체크리스트 위치 안내(FS2020 화면), SimBridge 자동 실행까지 구현 완료. 실기 테스트는 기본 A320 FCU · 비행 정보만 통과(2026-11-07, 게임 PC 로컬 브라우저). 나머지(태블릿 LAN 접속, FBW, Cessna, ROUTE, MCDU, 체크리스트)는 모의 비행으로만 확인했다. 테스트 절차는 [TESTING.md](TESTING.md)
+**상태:** FLY · MAP · ROUTE · ATC · MCDU · CHECKLIST 6개 탭, 음성 콜아웃, 체크리스트 위치 안내(FS2020 화면), SimBridge 자동 실행까지 구현 완료. 실기 테스트는 기본 A320 FCU · 비행 정보만 통과(2026-11-07, 게임 PC 로컬 브라우저). 나머지(태블릿 LAN 접속, FBW, Cessna, ROUTE, ATC, MCDU, 체크리스트)는 모의 비행으로만 확인했다. 테스트 절차는 [TESTING.md](TESTING.md)
 
 FS2020 PC에서 브리지 서버(Node + SimConnect)를 켜고, 같은 LAN의 태블릿 브라우저(Windows · 안드로이드 · 아이패드)로 접속해 FCU 조작 · 지도 · 경로 · MCDU 입력 · 체크리스트를 터치로 쓴다. 기본 A320neo, FlyByWire A32NX, Cessna 152/172를 지원한다.
 
@@ -17,6 +17,9 @@ FS2020 PC에서 브리지 서버(Node + SimConnect)를 켜고, 같은 LAN의 태
 | **CHECKLIST** | **위치 안내(?)** |
 | ![CHECKLIST 탭: 에어버스 절차 18단계](docs/screens/checklist.webp) | ![체크리스트 위치 안내: FS2020 화면에서 스위치 위치 표시](docs/screens/locator-overhead.webp) |
 | 콜드앤다크부터 18단계, 스위치 하나하나. FBW는 L:Var로 자동 체크 | 줄마다 ? 버튼 → 그 스위치가 FS2020 화면 어디에 있는지 |
+| **ATC** | |
+| ![ATC 탭: 버튼으로 복창하는 IFR 관제](docs/screens/atc.webp) | |
+| EFB 경로 그대로 IFR 관제. 복창 버튼을 누르면 COM1 · 스쿼크를 맞춘다 | |
 
 ## 문서와 디자인 기록
 
@@ -55,6 +58,12 @@ FS2020 PC에서 브리지 서버(Node + SimConnect)를 켜고, 같은 LAN의 태
   - 사용자 의견: "flight simulator 패널 화면이면 더 좋겠는데.." → 사용자가 FBW A32NX 화면 13장을 직접 찍어 줌(오버헤드 2, 글레어실드, 기장 쪽 · 가운데 계기판, MCDU·ECAM, 페데스탈 앞 · 뒤, 뒤쪽 오버헤드, flyPad 4). 시안을 이 화면으로 바꿈. Cessna · 기본 A320 툴바 · ATC 창은 그림 유지, 필요하면 따로 요청
   - 화면에서 확인: flyPad Dashboard 버튼은 "Import SimBrief Data", 바퀴 쵸크는 Ground › Services의 "Wheel Chocks" (안내 글 고칠 것)
   - **승인 (2026-12-24)**. 수정 요청 없음 ("승인합니다"). 찍은 화면도 GitHub 저장소에 같이 올리기로 함
+- ATC 탭 시안 (2026-12-31): https://claude.ai/artifact/T2MAWT2ai2M67eZVuWwc5w
+  - 사용자 요청: "이 EFB와 연동되는 ATC가 있으면 좋을 것 같아요". 출발 공항만 찍고 시작하면 기본 ATC가 VFR로만 관제하기 때문
+  - 버튼 응답형 IFR 관제: 영어 지시 + 한국어 뜻, 복창 버튼, 관제 지시값, 다른 탭에서는 위쪽 호출 띠. 탭은 6개가 됨
+  - 1차 제외: 마이크 음성 인식, 레이더 벡터, 항공기 간격 분리, 상세 택시 경로
+  - **승인 (2026-12-31)**. 수정 요청 없음 ("승인, 개발 시작")
+  - 시안과 다른 점: 이륙 허가 전에 '이륙 준비 완료' 버튼, 접근 관제가 한 번 더 내리는 강하 지시(STAR 마지막 고도 제한)를 추가. 실제 값이 다르면 'COM1 · 스쿼크 다시 맞추기' 버튼이 나옴
 
 ## 목표
 남는 태블릿을 조종석 옆 보조 화면 겸 터치 조작판으로 쓴다.
@@ -71,6 +80,7 @@ FS2020 PC에서 브리지 서버(Node + SimConnect)를 켜고, 같은 LAN의 태
 - 경로: Little Navmap DB로 SID · 항로 · STAR · 접근 계산, MSFS `.PLN` 저장, 지도에 표시
 - MCDU 자동 입력(INIT A · 출발 · 항로 · 도착 · INIT B · PERF)과 터치 키패드 (MobiFlight WASM, FBW는 SimBridge)
 - 체크리스트: 에어버스 절차 18단계(기본 A320 · FBW), Cessna 172/152. 줄마다 스위치 위치 안내
+- ATC: ROUTE 경로로 진행하는 버튼 응답형 IFR 관제 (허가 → 푸시백 · 택시 → 이륙 → 출발 · 항로 → 강하 · 접근 → 착륙). 고도 이탈 경고, 고도 · 직행 · 활주로 변경 · 회항 · 복행 · IFR 취소 요청
 - 음성 콜아웃과 체크리스트 음성 진행 (게임 PC 스피커)
 
 ## 설계 원칙
@@ -99,12 +109,13 @@ FS2020 PC에서 브리지 서버(Node + SimConnect)를 켜고, 같은 LAN의 태
 | `npm run mock` | 시뮬레이터 없이 모의 데이터로 실행 (기본 A320) |
 | `node dist/server/index.js --mock=cessna` | 모의 기체 지정: `a320` / `fbw` / `cessna` / `c152` |
 | `npm run dev:server` + `npm run dev:web` | 개발 모드 (웹 UI는 :5173, 자동 새로고침) |
+| `--mock --mock-flight=route` | 모의 비행이 ROUTE 경로와 관제 허가, FCU 고도를 따라간다 (ATC 확인용, 경로를 먼저 불러올 것). `--mock-speed=40`으로 배속 (기본 15). 40을 넘기면 접근 · 착륙 허가가 나오기 전에 착륙해 버리므로 접근까지 볼 때는 15로 |
 | `start-efb.bat --mock` / `--port=9000` | 배치 파일에 옵션 전달 |
 | `--navdb=경로` | Little Navmap DB 위치 지정 (기본: `%APPDATA%` 위치, 없으면 프로젝트 안 또는 옆의 `data/` 폴더) |
 | `--simbridge=주소:포트` | FBW SimBridge 위치 (기본 `127.0.0.1:8380`, 환경 변수 `SIMBRIDGE`도 가능) |
 | `--simbridge-exe=경로` | SimBridge 실행 파일 직접 지정 (기본: FlyByWire Installer 설정이나 Community 폴더에서 `flybywire-externaltools-simbridge\fbw-simbridge.exe`를 찾음. 환경 변수 `SIMBRIDGE_EXE`도 가능) |
 | `--no-simbridge-start` | SimBridge 자동 실행 끄기 (환경 변수 `SIMBRIDGE_START=0`도 가능) |
-| 주소 끝에 `#fly` | 해당 탭으로 시작 (`#map`, `#route`, `#mcdu`, `#checklist`). 옛 주소 `#fcu` · `#flight`는 FLY, `#prep`은 CHECKLIST로 열린다. `#voice`는 음성 설정 패널을 연 채로 시작 |
+| 주소 끝에 `#fly` | 해당 탭으로 시작 (`#map`, `#route`, `#atc`, `#mcdu`, `#checklist`). 옛 주소 `#fcu` · `#flight`는 FLY, `#prep`은 CHECKLIST로 열린다. `#voice`는 음성 설정 패널을 연 채로 시작 |
 
 ### MCDU 탭 준비
 - **MobiFlight WASM 모듈**이 필요하다. Community 폴더에 `mobiflight-event-module`이 있으면 된다. MobiFlight Connector를 설치·업데이트할 때 같이 깔린다. 없으면 Connector의 Extras 메뉴에서 WASM 모듈을 설치한다. Connector 프로그램은 켜 둘 필요가 없고, 켜 둬도 충돌하지 않는다(채널을 따로 쓴다).
@@ -116,6 +127,14 @@ FS2020 PC에서 브리지 서버(Node + SimConnect)를 켜고, 같은 LAN의 태
 | FBW + SimBridge | SimBridge | 보임 | 6단계 전부 (화면을 보며 목록에서 줄을 찾는다) |
 | FBW, SimBridge 없음 | MobiFlight WASM | 없음 | INIT A, INIT B, PERF (줄 위치 고정, 시간 간격) |
 | 기본 A320 | MobiFlight WASM | 없음 | INIT A(FROM/TO 제외), PERF |
+
+### ATC 탭 쓰는 법
+- ROUTE에서 경로를 불러오고 월드맵에서는 출발 공항만 찍어 시작한다. ATC 탭에서 "IFR 허가 요청"을 누르면 시작된다. 비행 중에 시작하면 "관제 이어받기"로 지금 위치부터 받는다.
+- **기본 ATC와 별개다.** 기본 ATC 창은 이 관제를 모르므로 쓰지 않는다. AI 항공기와의 간격, 레이더 벡터, 상세 택시 경로는 없다.
+- 복창하면 COM1과 스쿼크를 자동으로 맞춘다. FCU 고도는 직접 돌린다.
+- 관제 음성은 VOICE가 켜져 있을 때 게임 PC에서 난다. 편명은 SimBrief 값, 없으면 HL7201.
+- 응답하지 않아도 비행이 다음 단계로 가면 관제가 따라온다. 단, 이륙 직후 출발 관제로 옮기라는 호출에 응답하지 않으면 상승 허가가 나오지 않고 강하 시점까지 기다린다.
+- 관제 주파수와 구역은 Little Navmap DB 값이다. 공항에 없는 관제석은 건너뛴다.
 
 ### 태블릿 설정 팁
 - 화면은 1440×960 기준으로 그리고, 기기 화면 크기에 맞춰 통째로 키우거나 줄인다. 비율이 다르면 남는 방향으로 레이아웃이 늘어난다 (2026-11-07, 1024×768·1280×800·1440×960·1920×1080 모의 확인). 따로 배율을 맞출 필요는 없다.
@@ -138,6 +157,10 @@ src/
   server/route/plan.ts         SimBrief OFP + 활주로 선택(SimBrief/METAR) + 경로 조립
   server/route/tracker.ts      위치 기준 다음 지점·남은 거리
   server/route/pln.ts          MSFS .PLN 생성·저장
+  server/atc/service.ts        관제 진행 (단계, 지시 · 복창, 고도 이탈, 조종사 요청)
+  server/atc/stations.ts       경로에서 만나는 관제석과 주파수 고르기
+  server/atc/phrases.ts        관제 영어 → 음성용 문장
+  server/sim/mock-route.ts     관제 확인용 모의 비행 (--mock-flight=route)
   server/voice/                콜아웃 판단(callouts.ts), 설정 저장(settings.ts), 게임 PC 음성(pc-speaker.ts)
   server/mcdu/service.ts       MCDU 자동 입력 단계와 실행 (화면 읽기 / 고정 위치), 키 전달 경로 선택
   server/mcdu/simbridge.ts     FBW SimBridge 원격 MCDU 웹소켓 (화면 받기, 키 보내기)
@@ -156,6 +179,7 @@ src/
     route.ts                   ROUTE 탭
     prep.ts                    체크리스트 카드 (연료 계획·실제 무게, MCDU 상태, V속도). 옛 PREP 탭
     setup.ts                   옛 PREP 입력 순서 (지금은 tons()만 씀)
+    atc.ts                     ATC 탭과 다른 탭 위의 호출 띠
     mcdu.ts                    MCDU 탭 (자동 입력 단계, 터치 키패드, FBW 화면)
     voice.ts                   음성 콜아웃 설정 패널
 ```
@@ -182,6 +206,7 @@ src/
 - [~] SimBridge 자동 실행 (2026-12-24): FBW 기체일 때 꺼져 있으면 브리지가 켠다. 실행 파일은 FlyByWire Installer 설정·UserCfg.opt의 Community 폴더에서 찾는다. 가짜 설치 폴더로 찾기·켜기·다른 PC 주소 건너뛰기 확인. 실기 테스트 대기 (TESTING.md 22장)
 - [x] CHECKLIST v2 → v3로 대체: 기본 A320 13단계(COLD & DARK ~ SECURING) 스위치 단위, 표준 SimVar 19개로 자동 체크(현재 목록에서 맞으면 체크해 두고 유지), MCDU 자동 입력 완료 연동, 남은 것만 보기. FBW는 기어·플랩·스포일러·엔진·MCDU만 자동, Cessna는 기존 목록(수동). 시안 승인 (2026-12-19). 모의 비행으로 자동 체크·풀기·리셋·스크롤 유지 검증 (2026-12-19), 실기 테스트 대기 (TESTING.md 18장)
 - [~] MCDU 탭: 시안 승인 (2026-12-18). 자동 입력 6단계(INIT A / 출발 / 항로 / 도착 / INIT B / PERF) + 터치 키패드. FBW 페이지 배치와 SimBridge 메시지 형식은 FBW·SimBridge 소스로 확인. 모의 FBW MCDU로 6단계 전체, 오류 후 계속, 화면 없는 경우(기본 A320 / SimBridge 없는 FBW) 키 순서 검증 (2026-12-18). 실기 테스트 대기 (TESTING.md 17장)
+- [~] ATC 탭: 버튼 응답형 IFR 관제. 시안 승인 (2026-12-31). 모의 비행(RKSS → RKPC)으로 허가부터 주기장까지, 고도 이탈, 따를 수 없음, 무응답, 고도 · 직행 · 활주로 변경 · 회항 · 복행 · IFR 취소 · 이어받기 확인. COM1 · 스쿼크 설정과 음성은 실기 테스트 대기 (TESTING.md 24장)
 - [~] M5 ROUTE: FS2020 항법 데이터(Little Navmap DB)로 경로 계산, SimBrief는 연료·CI·대체 공항만, 위치 기준 진행 표시, FLIGHT 탭 NEXT WPT/DESTINATION: 모의 데이터로 검증 (2026-11-07), 실기 테스트 대기 (TESTING.md 12장)
 
 ## 라이선스

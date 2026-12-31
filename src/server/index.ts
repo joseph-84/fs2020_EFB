@@ -20,6 +20,7 @@ import {
   type StatusMessage,
   type VoiceMessage,
   type VoiceSettings,
+  ATC_REQUESTS,
   CALLOUTS,
   MCDU_KEYS,
   type SwitchValues
@@ -29,7 +30,7 @@ import { SimConnectSource } from './sim/simconnect-source.js';
 import type { SimSource } from './sim/source.js';
 import { PhaseDetector } from './phase.js';
 import type { NavDb } from './route/navdb.js';
-import { buildPlan, findNavDbPath, openNavDb } from './route/plan.js';
+import { buildPlan, findNavDbPath, openNavDb, replan } from './route/plan.js';
 import { RouteTracker } from './route/tracker.js';
 import { savePln } from './route/pln.js';
 import { CalloutEngine } from './voice/callouts.js';
@@ -39,6 +40,8 @@ import { FakeFbwMcdu } from './mcdu/fake-fbw.js';
 import { McduService } from './mcdu/service.js';
 import { simLoad, type SimLoad } from '../shared/fuel.js';
 import { SimBridgeClient, type McduLink } from './mcdu/simbridge.js';
+import { AtcService } from './atc/service.js';
+import { RouteFlight } from './sim/mock-route.js';
 import { SimBridgeLauncher } from './mcdu/simbridge-launcher.js';
 
 const args = process.argv.slice(2);
@@ -111,6 +114,28 @@ let simWeights: SimLoad | null = null;
 let switchesDirty = false;
 mcdu.on('change', () => { mcduDirty = true; });
 
+// --- ATC ---
+let atcDirty = false;
+const atc = new AtcService({
+  nav: () => nav,
+  isGa: () => aircraft?.kind === 'cessna',
+  tune: (hz) => source.tuneCom1(hz),
+  squawk: (code) => source.setSquawk(code),
+  speak: (text) => { if (voice.enabled) pc.say(text, voice.volume, 'atc'); },
+  replan: (arr, rwy) => {
+    if (!nav || !plan || !latestFlight) throw new Error('경로가 없습니다');
+    const p = replan(nav, plan, { arr, rwy }, { lat: latestFlight.lat, lon: latestFlight.lon, next: progress?.next ?? 1, onGround: latestFlight.onGround }, aircraft?.kind === 'cessna');
+    setPlan(p, false);
+    return p;
+  },
+  goTo: (i) => tracker.goTo(i)
+});
+atc.on('change', () => { atcDirty = true; });
+// 관제 확인용 모의 비행 (--mock-flight=route)
+if (source instanceof MockSource && args.includes('--mock-flight=route')) {
+  source.routeFlight = new RouteFlight({ plan: () => plan, next: () => progress?.next ?? 1, atc: () => atc.pilot }, Number(args.find((a) => a.startsWith('--mock-speed='))?.split('=')[1]) || 15);
+}
+
 const voiceMessage = (): VoiceMessage => ({ type: 'voice', settings: voice, learning, family: familyOf(aircraft?.kind), pcAvailable: pc.available });
 
 function setVoice(next: VoiceSettings): void {
@@ -135,11 +160,13 @@ const routeInfo = (): RouteInfo => ({
     : null
 });
 
-function setPlan(p: RoutePlan | null): void {
+// restartAtc = false: 관제 요청(활주로 변경·회항)으로 바뀐 경로라 관제를 이어 간다
+function setPlan(p: RoutePlan | null, restartAtc = true): void {
   plan = p;
   progress = null;
   tracker.setPlan(p);
   mcdu.setPlan(p);
+  if (restartAtc) atc.setPlan(p);
   broadcast({ type: 'route', data: routeInfo() });
   writeFile(planFile, JSON.stringify(p)).catch((e: Error) => console.warn('[route] 경로 저장 실패:', e.message));
 }
@@ -266,11 +293,13 @@ wss.on('connection', (ws, req) => {
   send(ws, voiceMessage());
   send(ws, { type: 'autopilot', data: latestAp });
   send(ws, { type: 'mcdu', data: mcdu.state() });
+  send(ws, { type: 'atc', data: atc.state() });
   send(ws, { type: 'switches', data: latestSwitches, load: simWeights });
   ws.on('message', (raw) => {
     const cmd = parseCommand(raw.toString());
     if (cmd && cmd.name.startsWith('voice.')) handleVoice(cmd as Extract<Command, { name: `voice.${string}` }>);
     else if (cmd && cmd.name.startsWith('mcdu.')) mcdu.handle(cmd as Extract<Command, { name: `mcdu.${string}` }>);
+    else if (cmd && cmd.name.startsWith('atc.')) atc.handle(cmd as Extract<Command, { name: `atc.${string}` }>);
     else if (cmd) source.execute(cmd);
     else console.warn('[ws] 잘못된 메시지 무시:', raw.toString().slice(0, 200));
   });
@@ -311,6 +340,14 @@ function parseCommand(text: string): Command | null {
       return Number.isInteger(c.step) ? c : null;
     case 'mcdu.pauseEach':
       return typeof c.on === 'boolean' ? c : null;
+    case 'atc.reply':
+    case 'atc.unable':
+      return Number.isInteger(c.id) ? c : null;
+    case 'atc.repeat':
+    case 'atc.tune':
+      return c;
+    case 'atc.request':
+      return ATC_REQUESTS.includes(c.kind) && (c.value === undefined || (typeof c.value === 'string' && c.value.length <= 10)) ? c : null;
     default:
       return null;
   }
@@ -326,6 +363,7 @@ source.on('connection', (connected) => {
     phase.reset();
     callouts.reset();
     mcdu.setAircraft(null);
+    atc.reset();
     launcher?.setWanted(false);
     latestSwitches = null;
     simWeights = null;
@@ -340,7 +378,9 @@ source.on('aircraft', (info, unavailable) => {
     phase.reset();
     callouts.reset();
   }
+  const changed = info.title !== aircraft?.title;
   aircraft = info;
+  if (changed) atc.reset();
   mcdu.setAircraft(info.kind);
   launcher?.setWanted(info.kind === 'fbw-a32nx');
   broadcast(voiceMessage());
@@ -360,6 +400,7 @@ source.on('autopilot', (state) => {
   latestAp = state;
   apDirty = true;
 });
+source.on('radio', (state) => atc.setRadio(state));
 source.on('joystick', (device, button) => {
   if (learning) {
     learning = false;
@@ -380,6 +421,7 @@ source.on('flight', (data) => {
     pc.say(phrase, voice.volume);
   }
   progress = tracker.update(data, data.onGround);
+  atc.update(data, phase.current, progress);
   flightDirty = true;
 });
 
@@ -395,6 +437,10 @@ setInterval(() => {
   if (mcduDirty) {
     broadcast({ type: 'mcdu', data: mcdu.state() });
     mcduDirty = false;
+  }
+  if (atcDirty) {
+    broadcast({ type: 'atc', data: atc.state() });
+    atcDirty = false;
   }
   if (switchesDirty) {
     broadcast({ type: 'switches', data: latestSwitches, load: simWeights });
@@ -435,10 +481,12 @@ async function loadRouteData(): Promise<void> {
       plan = saved;
       tracker.setPlan(saved);
       mcdu.setPlan(saved);
+      atc.setPlan(saved);
       console.log(`[route] 저장된 경로 불러옴: ${saved.dep.icao} → ${saved.arr.icao}`);
     }
   } catch { /* 저장된 경로 없음 */ }
   broadcast({ type: 'route', data: routeInfo() });
+  atcDirty = true;
 }
 
 function shutdown(): void {

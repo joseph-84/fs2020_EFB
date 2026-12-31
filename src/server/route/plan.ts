@@ -158,7 +158,7 @@ const TRANS_ALT: Array<[string, number]> = [
   ['WM', 11000], ['WI', 11000], ['VT', 11000], ['OM', 13000], ['EG', 6000], ['ED', 5000],
   ['LF', 5000], ['EH', 3000], ['LE', 6000], ['LI', 6000], ['LS', 7000]
 ];
-const defaultTransAlt = (icao: string) => TRANS_ALT.find(([p]) => icao.startsWith(p))?.[1] ?? null;
+export const defaultTransAlt = (icao: string) => TRANS_ALT.find(([p]) => icao.startsWith(p))?.[1] ?? null;
 
 const LB = 0.45359237;
 
@@ -258,6 +258,42 @@ export async function buildPlan(nav: NavDb, req: RouteRequest, aircraft: Aircraf
     warnings,
     prep,
     plnPath: null
+  };
+}
+
+// 비행 중 도착 활주로 변경 또는 회항. 지금 위치부터 새 도착 절차까지 잇는다 (지상에서는 전체 경로를 다시 계산)
+export function replan(nav: NavDb, old: RoutePlan, change: { arr: string; rwy?: string }, now: { lat: number; lon: number; next: number; onGround: boolean }, ga: boolean): RoutePlan {
+  const same = change.arr === old.arr.icao;
+  const arr = nav.airport(change.arr);
+  if (!arr) throw new Error(`FS2020 데이터에 ${change.arr} 공항이 없습니다`);
+  const rwy = change.rwy ?? pickRunway(arr, 'landing', null, null).rwy;
+  const r = nav.route({ dep: old.dep.icao, arr: change.arr, depRwy: old.dep.rwy ?? undefined, arrRwy: rwy ?? undefined, crz: old.crzAlt ?? undefined, level: ga ? 'low' : 'high' });
+  const inStar = same && ['star', 'appr'].includes(old.fixes[now.next]?.kind);
+  let fixes = r.fixes;
+  if (!now.onGround) {
+    // 같은 공항이면 남은 항로는 그대로 두고, STAR에 이미 들어섰으면 새 접근 절차로 바로 간다
+    const enr = same ? old.fixes.slice(now.next).filter((f) => f.kind === 'sid' || f.kind === 'enr') : [];
+    const tail = r.fixes.filter((f, i) => i > 0 && (f.kind === 'appr' || f.kind === 'apt' || (f.kind === 'star' && !inStar)));
+    fixes = [{ ident: 'PPOS', lat: now.lat, lon: now.lon, alt: '', via: '', kind: 'enr', dist: 0 }, ...enr, ...tail.filter((f) => f.ident !== enr.at(-1)?.ident)];
+    fixes = fixes.map((f, i) => ({ ...f, via: i === 1 ? 'DCT' : f.via, dist: i ? distNm(fixes[i - 1], f) : 0 }));
+  }
+  const end = arr.ends.find((e) => e.id === rwy);
+  const star = inStar && !now.onGround ? null : r.star;
+  return {
+    ...old,
+    arr: { icao: r.arr.icao, name: r.arr.name, rwy: r.arr.rwy },
+    rwyNote: '관제 요청으로 변경',
+    star, starTrans: star ? r.starTrans : null, appr: r.appr, via: r.via,
+    route: now.onGround ? r.route : same ? old.route : 'DCT',
+    fixes,
+    distance: Math.round(fixes.reduce((s, f) => s + f.dist, 0)),
+    warnings: r.warnings,
+    prep: {
+      ...old.prep,
+      arr: same
+        ? { ...old.prep.arr, rwyLength: end?.length ?? null, headwind: null }
+        : { elev: arr.elev, qnh: null, temp: null, wind: null, transLvl: null, minimum: Math.round(arr.elev + 200), rwyLength: end?.length ?? null, headwind: null }
+    }
   };
 }
 

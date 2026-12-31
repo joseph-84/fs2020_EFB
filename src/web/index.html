@@ -39,6 +39,8 @@
 
     <aside class="voice-panel" id="voice-panel" hidden></aside>
 
+    <section class="atc-call" id="atc-call" aria-label="관제 호출" hidden></section>
+
     <main class="content">
       <section class="view view--fly" data-view="fly">
         <div class="panel fly-info">
@@ -52,6 +54,8 @@
 
       <section class="view view--route" data-view="route" id="route-view" hidden></section>
 
+
+      <section class="view view--atc" data-view="atc" id="atc-view" hidden></section>
 
       <section class="view view--mcdu" data-view="mcdu" id="mcdu-view" hidden></section>
 
@@ -70,6 +74,10 @@
       <button class="tab" data-tab="route">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/><path d="M7 18 C13 18 11 6 17 6"/></svg>
         <span>ROUTE</span>
+      </button>
+      <button class="tab" data-tab="atc">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13 V11 A8 8 0 0 1 20 11 V13"/><rect x="3" y="13" width="4" height="6" rx="1"/><rect x="17" y="13" width="4" height="6" rx="1"/><path d="M19 19 C19 21 16 21 13 21"/></svg>
+        <span>ATC<span class="tab__badge" id="atc-badge" hidden>1</span></span>
       </button>
       <button class="tab" data-tab="mcdu">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M7 7 H17 V11 H7 Z"/><path d="M7 15 H9"/><path d="M11 15 H13"/><path d="M15 15 H17"/><path d="M7 18 H9"/><path d="M11 18 H13"/><path d="M15 18 H17"/></svg>

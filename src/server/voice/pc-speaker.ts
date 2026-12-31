@@ -8,15 +8,57 @@ $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $v = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like 'en-*' } | Select-Object -First 1
 if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }
 $s.Rate = 1
-# 관제사는 따로 말한다: 콜아웃이 관제 지시를 끊지 않게. 영어 음성이 둘 이상이면 다른 목소리
-$a = New-Object System.Speech.Synthesis.SpeechSynthesizer
-$v2 = $a.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like 'en-*' } | Select-Object -Last 1
-if ($v2) { $a.SelectVoice($v2.VoiceInfo.Name) }
-$a.Rate = 1
+# 관제사는 따로 말한다: 콜아웃이 관제 지시를 끊지 않게, 그리고 다른 목소리로.
+# System.Speech는 옛 음성(Desktop)만 보여 주므로, Windows 설정에서 추가한 음성(OneCore)까지 쓰는 SAPI로 말한다
+$own = $s.Voice.Name -replace '^Microsoft | Desktop$', ''
+$ownGender = [string]$s.Voice.Gender
+$atc = $null; $low = $false; $atcName = ''
+try {
+  $atc = New-Object -ComObject SAPI.SpVoice
+  $found = @()
+  foreach ($id in 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Speech\\Voices', 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Speech_OneCore\\Voices') {
+    try {
+      $cat = New-Object -ComObject SAPI.SpObjectTokenCategory
+      $cat.SetId($id, $false)
+      foreach ($tok in $cat.EnumerateTokens()) {
+        try {
+          $lang = [Convert]::ToInt32($tok.GetAttribute('Language').Split(';')[0], 16)
+          if (($lang -band 0x3FF) -ne 9) { continue }
+          $name = $tok.GetAttribute('Name') -replace '^Microsoft | Desktop$', ''
+          $found += New-Object PSObject -Property @{ Token = $tok; Name = $name; Gender = $tok.GetAttribute('Gender') }
+        } catch { }
+      }
+    } catch { }
+  }
+  # 콜아웃과 성별이 다른 음성 → 이름만 다른 음성 → 같은 음성을 낮은 톤으로. 켜지지 않는 음성은 건너뛴다
+  $order = @($found | Where-Object { $_.Name -ne $own -and $_.Gender -ne $ownGender }) + @($found | Where-Object { $_.Name -ne $own -and $_.Gender -eq $ownGender }) + @($found | Where-Object { $_.Name -eq $own })
+  foreach ($c in $order) {
+    try { $atc.Voice = $c.Token; $atcName = $c.Name; $low = ($c.Name -eq $own); break } catch { }
+  }
+  if (-not $atcName) { $low = $true }
+  $atc.Rate = 1
+} catch { $atc = $null }
+if (-not $atc) {
+  $a = New-Object System.Speech.Synthesis.SpeechSynthesizer
+  if ($v) { $a.SelectVoice($v.VoiceInfo.Name) }
+  $a.Rate = 1
+}
+$q = [string][char]34
+[Console]::Out.WriteLine((@('VOICES', $own, $atcName, [string]$low) -join [string][char]9))
 while ($true) {
   $line = [Console]::In.ReadLine()
   if ($line -eq $null) { break }
   $parts = $line.Split([char]9, 3)
+  if ($parts[1] -eq 'atc' -and $atc) {
+    $atc.Volume = [int]$parts[0]
+    $text = $parts[2]
+    # 1 = 비동기, 2 = 하던 말 끊기, 8 = XML, 16 = XML 아님
+    if ($low -and $text) {
+      $text = '<pitch absmiddle=' + $q + '-8' + $q + '>' + [Security.SecurityElement]::Escape($text) + '</pitch>'
+      $atc.Speak($text, 11) | Out-Null
+    } else { $atc.Speak($text, 19) | Out-Null }
+    continue
+  }
   $t = if ($parts[1] -eq 'atc') { $a } else { $s }
   $t.Volume = [int]$parts[0]
   $t.SpeakAsyncCancelAll()
@@ -44,6 +86,12 @@ export class PcSpeaker {
     const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', SCRIPT], { windowsHide: true });
     p.on('error', (e) => { console.warn('[voice] PowerShell 음성을 시작하지 못했습니다:', e.message); this.proc = null; });
     p.on('exit', () => { this.proc = null; });
+    p.stdout.on('data', (d) => {
+      const m = /VOICES\t([^\t]*)\t([^\t]*)\t(\w+)/.exec(String(d));
+      if (!m) return;
+      console.log(`[voice] 콜아웃: ${m[1]} · 관제: ${m[2] || m[1]}${m[3] === 'True' ? ' (낮은 톤)' : ''}`);
+      if (m[3] === 'True') console.log('[voice] 영어 음성이 하나뿐이라 톤만 낮췄습니다. Windows 설정 > 시간 및 언어 > 음성에서 영어 음성을 추가하면 다른 목소리로 바뀝니다');
+    });
     p.stderr.on('data', (d) => console.warn('[voice]', String(d).trim()));
     this.proc = p;
   }
